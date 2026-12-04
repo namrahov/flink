@@ -1,0 +1,53 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: spring-app
+  kafka:
+    # EXTERNAL listener of the Kafka container (docker/docker-compose.yml)
+    bootstrap-servers: localhost:9096
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: spring-app-aggregates
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+app:
+  topics:
+    payments: payments
+    aggregates: payment-aggregates
+    partitions: 3
+  flink:
+    rest-url: http://localhost:8081
+    # Built by: mvnw -pl flink-job package. Resolved against the working dir, then its parent.
+    job-jar: flink-job/target/flink-job.jar
+    job-name: payment-aggregation-job
+    entry-class: az.cbar.flink.job.PaymentAggregationJob
+    parallelism: 2
+    # The job runs inside Docker, so it reaches Kafka through the INTERNAL listener.
+    program-args:
+      - --bootstrap-servers
+      - kafka:29092
+      - --input-topic
+      - payments
+      - --output-topic
+      - payment-aggregates
+      - --window-seconds
+      - "10"
+      - --alert-threshold
+      - "50000"
+    # Upload and start the job on startup when it is not already running.
+    auto-deploy: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
