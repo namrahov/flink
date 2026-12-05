@@ -6,6 +6,10 @@ Spring Boot 4.2 (Java 26) + Apache Flink 2.3 + Apache Kafka 4.4 laboratoriyası.
 spring-app ──POST /api/payments──▶ Kafka "payments" ──▶ Flink job (10 san. pəncərə, hesab üzrə count/sum/max)
      ▲                                                          │
      └──────── @KafkaListener ◀── Kafka "payment-aggregates" ◀──┘
+
+PostgreSQL (users, orders) ──spring-app @Scheduled──▶ Kafka "users" + "orders"
+     ──▶ Flink OrderHistoryJob (join: orders.user_id = users.id) ──▶ MongoDB order_history
+
 spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / cancel
 ```
 
@@ -18,7 +22,7 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
 
 ## İşə salmaq
 
-1. Infrastrukturu qaldır (Kafka, Kafka UI, Flink JobManager + TaskManager):
+1. Infrastrukturu qaldır (Kafka, Kafka UI, Flink JobManager + TaskManager, PostgreSQL, MongoDB):
    ```powershell
    docker compose -f docker/docker-compose.yml up -d
    ```
@@ -30,7 +34,7 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
    ```powershell
    .\gradlew.bat :spring-app:bootRun
    ```
-   Tətbiq açılanda `flink-job/build/libs/flink-job.jar` faylını Flink-ə yükləyir və job-u başladır (`app.flink.auto-deploy`). Job artıq işləyirsə, ikinci dəfə başlatmır.
+   Tətbiq açılanda Liquibase PostgreSQL cədvəllərini yaradır. Sonra `flink-job/build/libs/flink-job.jar` faylını Flink-ə yükləyir və `app.flink.jobs`-dakı job-ları başladır: `payment-aggregation-job` və `order-history-job`. İşləyən job ikinci dəfə başladılmır.
 
 ## Ünvanlar
 
@@ -41,8 +45,10 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
 | Kafka (host-dan) | `localhost:9096` |
 | Kafka (Docker şəbəkəsində, Flink üçün) | `kafka:29092` |
 | spring-app | http://localhost:8085 |
+| PostgreSQL | `jdbc:postgresql://localhost:5434/flinklab` (user/parol: `flinklab`) |
+| MongoDB | `mongodb://localhost:27017`, DB `flinklab`, kolleksiya `order_history` |
 
-Host portu 9096 seçilib, çünki `twitter` (9092), `facebook` (9094) və `youtube` (9095) layihələrinin öz Kafka-ları var.
+Host portu 9096 seçilib, çünki `twitter` (9092), `facebook` (9094) və `youtube` (9095) layihələrinin öz Kafka-ları var. PostgreSQL üçün 5434 seçilib, çünki 5432 və 5433 kompüterdə quraşdırılmış PostgreSQL-lərdədir.
 
 ## Sınaq
 
@@ -63,9 +69,34 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/aggregates?limit=&suspiciousOnly=` | Flink-in hesabladığı son pəncərələr |
 | `GET /api/flink/overview` | Flink klaster xülasəsi |
 | `GET /api/flink/jobs` | Job-lar və statusları |
-| `POST /api/flink/deploy` | Job-u yüklə və başlat (işləyirsə toxunmur) |
+| `POST /api/flink/deploy` | `app.flink.jobs`-dakı job-ları başlat (işləyənlərə toxunmur) |
 | `DELETE /api/flink/jobs/{jobId}` | Job-u dayandır (cancel) |
 | `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
+| `POST /api/sync` | PostgreSQL-də dəyişən `users` və `orders` sətirlərini indi Kafka-ya göndərir (scheduler-in etdiyi iş) |
+
+### Order history (PostgreSQL → Kafka → Flink join → MongoDB)
+
+1. **PostgreSQL:** `users` və `orders` cədvəlləri (`orders.user_id` → `users.id` foreign key). Liquibase yaradır, nümunə məlumatı da əlavə edir.
+2. **spring-app:** `DbToKafkaSyncService` hər 30 saniyədən bir (`app.sync.fixed-delay-ms`) son işdən bəri yaranan və ya dəyişən sətirləri `batch-size` (100) ölçülü hissələrlə `users` və `orders` topic-lərinə göndərir. Harada qaldığını `sync_state` cədvəlində saxlayır. `POST /api/sync` eyni işi dərhal edir.
+3. **Flink `OrderHistoryJob`:** iki topic-i `user_id` ilə birləşdirir (`UserOrderJoinFunction`). Hər istifadəçinin son versiyası və sifarişləri Flink state-ində saxlanır. Sifariş istifadəçidən əvvəl gəlsə, gözləyir. İstifadəçi dəyişəndə onun bütün sifarişləri yenidən yazılır.
+4. **MongoDB:** hər sifariş üçün bir sənəd (`_id` = sifariş id). Upsert olduğu üçün təkrar mesajlar zərərsizdir.
+
+```json
+{ "_id": 3, "orderId": 3, "product": "Phone", "quantity": 1, "amount": 1899.99, "currency": "AZN", "status": "NEW",
+  "orderCreatedAt": "...", "orderUpdatedAt": "...",
+  "user": { "id": 2, "fullName": "Rauf Həsənov", "email": "rauf@example.az", "phone": "+994552223344" },
+  "syncedAt": "..." }
+```
+
+Yoxlamaq üçün:
+```powershell
+docker exec flink-lab-mongo mongosh flinklab --quiet --eval "db.order_history.find().limit(3)"
+```
+Yeni sifariş əlavə edib axını izləmək üçün:
+```powershell
+docker exec flink-lab-postgres psql -U flinklab -d flinklab -c "INSERT INTO orders (user_id, product, quantity, amount) VALUES (1, 'Camera', 1, 799.00);"
+```
+Ən çox 30 saniyə sonra (və ya `POST /api/sync`-dən dərhal sonra) sifariş MongoDB-də görünür.
 
 ### Word count (txt fayl, Flink klasterində)
 
@@ -99,10 +130,25 @@ Kafka ünvanı, təhlükəsizlik, topic-lər, pəncərə və hədd [flink-job/sr
 | `job` | Job-ların `main`-i: yalnız axını qurur |
 | `config` | `application.yml` yükləyicisi və config record-ları |
 | `kafka` | `KafkaConnectorFactory`: Kafka source və sink yalnız burada yaradılır |
-| `function` | Flink funksiyaları (parse, aggregate, window, tokenizer) |
+| `mongo` | `MongoOrderHistorySink`: MongoDB-yə upsert (Flink 2.x üçün rəsmi Mongo connector hələ yoxdur) |
+| `function` | Flink funksiyaları (parse, aggregate, window, join, tokenizer) |
 | `model` | Məlumat sinifləri |
 | `serialization` | Kafka-ya yazma formatı |
 | `util` | Arqument parser |
+
+## Flink harada istifadə olunur
+
+1. **Real-time aqreqasiya:** dəqiqəlik və saatlıq cəmlər, statistika. Bizim `payment-aggregation-job` budur.
+2. **Fraud və anomaliya aşkarlama:** məsələn, eyni kartla 1 dəqiqədə 5 fərqli ölkədən ödəniş (Flink CEP).
+3. **Zənginləşdirmə (enrichment):** ödənişə müştəri və ya hesab məlumatını qoşmaq (stream + DB/cədvəl join).
+4. **Stream join:** iki topic-i birləşdirmək, məsələn "sifariş" və "istifadəçi". Bizim `order-history-job` budur.
+5. **CDC:** verilənlər bazasındakı dəyişiklikləri canlı tutub başqa sistemə ötürmək (Flink CDC, Debezium). Məsələn, Oracle → Kafka → Elasticsearch.
+6. **ETL və data lake:** məlumatı təmizləyib data lake-ə yazmaq (Iceberg, Paimon, S3).
+7. **Deduplication:** təkrar gələn mesajları atmaq.
+8. **Alerting:** hədd keçiləndə bildiriş göndərmək. Bizim `suspicious=true` buna sadə nümunədir.
+9. **Batch emal:** fayl və ya cədvəl üzərində bir dəfəlik hesablama. Bizim `word-count` budur.
+
+Bank üçün ən çox rast gəlinənlər 1, 2, 3 və 5-dir.
 
 ## Real layihədə yeni Flink job-un yolu (K8s, CI/CD + GitOps)
 
@@ -143,4 +189,4 @@ ArgoCD olmasa, `deploy` mərhələsində birbaşa `kubectl apply -f k8s/flink-jo
 ```powershell
 docker compose -f docker/docker-compose.yml down
 ```
-Kafka məlumatlarını da silmək üçün `down -v` istifadə et.
+Kafka, PostgreSQL və MongoDB məlumatlarını da silmək üçün `down -v` istifadə et.

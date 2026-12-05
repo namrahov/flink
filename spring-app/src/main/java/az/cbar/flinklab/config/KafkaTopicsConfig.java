@@ -11,15 +11,26 @@ public class KafkaTopicsConfig {
 
     @Bean
     NewTopic paymentsTopic(AppProperties props) {
-        return TopicBuilder.name(props.topics().payments())
-                .partitions(props.topics().partitions())
-                .replicas(1)
-                .build();
+        return topic(props.topics().payments(), props);
     }
 
     @Bean
     NewTopic aggregatesTopic(AppProperties props) {
-        return TopicBuilder.name(props.topics().aggregates())
+        return topic(props.topics().aggregates(), props);
+    }
+
+    @Bean
+    NewTopic usersTopic(AppProperties props) {
+        return topic(props.topics().users(), props);
+    }
+
+    @Bean
+    NewTopic ordersTopic(AppProperties props) {
+        return topic(props.topics().orders(), props);
+    }
+
+    private static NewTopic topic(String name, AppProperties props) {
+        return TopicBuilder.name(name)
                 .partitions(props.topics().partitions())
                 .replicas(1)
                 .build();

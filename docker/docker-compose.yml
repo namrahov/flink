@@ -1,16 +1,20 @@
-# Local infrastructure for flink-kafka-lab: Kafka (KRaft) + Kafka UI + Flink (JobManager + TaskManager).
+# Local infrastructure for flink-kafka-lab:
+# Kafka (KRaft) + Kafka UI + Flink (JobManager + TaskManager) + PostgreSQL + MongoDB.
 #
 # Start:   docker compose -f docker/docker-compose.yml up -d
 # Stop:    docker compose -f docker/docker-compose.yml down        (data is kept)
-# Reset:   docker compose -f docker/docker-compose.yml down -v     (also deletes Kafka data)
+# Reset:   docker compose -f docker/docker-compose.yml down -v     (also deletes Kafka, Postgres and Mongo data)
 #
 # Ports on the host:
-#   9096 - Kafka for apps on the host (spring-app)        -> localhost:9096
-#   8081 - Flink Web UI + REST API                        -> http://localhost:8081
-#   8090 - Kafka UI                                       -> http://localhost:8090
-# Inside the Docker network (Flink job -> Kafka):          kafka:29092
+#   9096  - Kafka for apps on the host (spring-app)       -> localhost:9096
+#   8081  - Flink Web UI + REST API                       -> http://localhost:8081
+#   8090  - Kafka UI                                      -> http://localhost:8090
+#   5434  - PostgreSQL (users, orders)                    -> jdbc:postgresql://localhost:5434/flinklab
+#   27017 - MongoDB (order_history)                       -> mongodb://localhost:27017
+# Inside the Docker network: kafka:29092, mongo:27017
 #
 # Host port 9096 on purpose: twitter (9092), facebook (9094) and youtube (9095) have their own Kafka.
+# Host port 5434 on purpose: 5432 and 5433 are used by PostgreSQL servers installed on the host.
 name: flink-kafka-lab
 
 services:
@@ -58,7 +62,7 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
-        for t in payments payment-aggregates; do
+        for t in payments payment-aggregates users orders; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
             --topic "$$t" --partitions 3 --replication-factor 1
         done
@@ -104,8 +108,8 @@ services:
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
-        taskmanager.numberOfTaskSlots: 4
-        taskmanager.memory.process.size: 1728m
+        taskmanager.numberOfTaskSlots: 8
+        taskmanager.memory.process.size: 2048m
         parallelism.default: 2
       # Write stdout (print() sinks) to the .out file so Flink UI -> Task Managers -> Stdout can show it.
       # Read by bin/flink-console.sh. Side effect: TaskManager logs are in Flink UI -> Logs, not in `docker logs`.
@@ -114,5 +118,43 @@ services:
       - ./data/wordcount:/opt/flink/data/wordcount
     restart: unless-stopped
 
+  # Source of users and orders; spring-app creates the tables (Liquibase) and syncs them to Kafka.
+  postgres:
+    image: postgres:18-alpine
+    container_name: flink-lab-postgres
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: flinklab
+      POSTGRES_USER: flinklab
+      # Local lab only; spring-app reads it from DB_PASSWORD (default flinklab).
+      POSTGRES_PASSWORD: flinklab
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flinklab -d flinklab"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Target of OrderHistoryJob: database flinklab, collection order_history.
+  mongo:
+    image: mongo:8.0
+    container_name: flink-lab-mongo
+    hostname: mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
 volumes:
   kafka-data:
+  postgres-data:
+  mongo-data:

@@ -8,6 +8,17 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 10MB
+  datasource:
+    # PostgreSQL container from docker/docker-compose.yml (host port 5434)
+    url: jdbc:postgresql://localhost:5434/flinklab
+    username: flinklab
+    password: ${DB_PASSWORD:flinklab}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none        # the schema is owned by Liquibase
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yml
   kafka:
     # EXTERNAL listener of the Kafka container (docker/docker-compose.yml)
     bootstrap-servers: localhost:9096
@@ -27,19 +38,31 @@ app:
   topics:
     payments: payments
     aggregates: payment-aggregates
+    # PostgreSQL tables synced to Kafka; OrderHistoryJob joins them.
+    users: users
+    orders: orders
     partitions: 3
+  sync:
+    # PostgreSQL -> Kafka: rows created/updated since the last run, sent in batches.
+    enabled: true
+    initial-delay-ms: 10000
+    fixed-delay-ms: 30000
+    batch-size: 100
   flink:
     rest-url: http://localhost:8081
     ui-url: http://localhost:8081
     # Built by: gradlew :flink-job:shadowJar. Resolved against the working dir, then its parent.
     job-jar: flink-job/build/libs/flink-job.jar
-    job-name: payment-aggregation-job
-    entry-class: az.cbar.flink.job.PaymentAggregationJob
-    parallelism: 2
-    # Kafka address, topics, window and threshold live in flink-job's own application.yml.
-    program-args: []
-    # Upload and start the job on startup when it is not already running.
+    # Upload and start these jobs on startup when they are not already running.
+    # Kafka/Mongo addresses and topics live in flink-job's own application.yml.
     auto-deploy: true
+    jobs:
+      - name: payment-aggregation-job
+        entry-class: az.cbar.flink.job.PaymentAggregationJob
+        parallelism: 2
+      - name: order-history-job
+        entry-class: az.cbar.flink.job.OrderHistoryJob
+        parallelism: 2
   word-count:
     # docker/data/wordcount is bind-mounted into the Flink containers as /opt/flink/data/wordcount.
     # Resolved against the working dir, then its parent (IntelliJ may start from spring-app/).
