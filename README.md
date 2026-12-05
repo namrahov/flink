@@ -90,6 +90,40 @@ TaskManager `STD_REDIRECT_TO_FILE=true` ilə işləyir, yoxsa UI-dakı Stdout bo
 
 Pəncərədəki cəm `--alert-threshold` (default 50000) həddinə çatanda `suspicious=true` olur. Parametrlər `spring-app/src/main/resources/application.yml` faylında, `app.flink.program-args` altındadır.
 
+## Real layihədə yeni Flink job-un yolu (K8s, CI/CD + GitOps)
+
+1. Yeni job-u `flink-job` layihəsində yazıb push edirsən.
+2. **GitLab CI** jar-ı build edir, image-i yığıb registry-yə yeni tag ilə push edir.
+3. Həmin CI `FlinkDeployment` YAML-ındakı `image:` tag-ını avtomatik yeniləyib Git-ə commit edir.
+4. **ArgoCD** Git-dəki dəyişikliyi görür və `kubectl apply`-ı özü edir. Flink operatoru savepoint götürür və job-u yeni image ilə yenidən başladır.
+
+Nəticədə push-dan sonra əllə heç nə etmirsən. Spring Boot-un deploy-u bundan asılı deyil, çünki Spring yalnız Kafka topic-lərini bilir.
+
+`.gitlab-ci.yml` nümunəsi:
+
+```yaml
+stages: [build, image, deploy]
+
+build:
+  stage: build
+  script: ./gradlew :flink-job:shadowJar
+  artifacts: { paths: [flink-job/build/libs/flink-job.jar] }
+
+image:
+  stage: image
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE/flink-job:$CI_COMMIT_SHORT_SHA .
+    - docker push $CI_REGISTRY_IMAGE/flink-job:$CI_COMMIT_SHORT_SHA
+
+deploy:
+  stage: deploy
+  script:
+    - sed -i "s|image: .*flink-job:.*|image: $CI_REGISTRY_IMAGE/flink-job:$CI_COMMIT_SHORT_SHA|" k8s/flink-jobs.yaml
+    - git commit -am "Deploy flink-job $CI_COMMIT_SHORT_SHA" && git push   # ArgoCD bunu görüb tətbiq edir
+```
+
+ArgoCD olmasa, `deploy` mərhələsində birbaşa `kubectl apply -f k8s/flink-jobs.yaml` yazmaq olar.
+
 ## Dayandırmaq
 
 ```powershell
