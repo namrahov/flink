@@ -1,0 +1,43 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.0'
+}
+
+description = 'Publishes payments to Kafka, reads Flink aggregates, deploys and monitors the Flink job'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(26)
+    }
+}
+
+dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.2.0')
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-kafka'
+    implementation 'org.springframework.boot:spring-boot-starter-restclient'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+tasks.named('jar') {
+    // Only the Spring Boot fat jar (bootJar) is used.
+    enabled = false
+}
+
+tasks.named('bootJar') {
+    archiveFileName = 'spring-app.jar'
+}
+
+// `gradlew :spring-app:bootRun` starts from the project root, so app.flink.job-jar resolves there.
+tasks.named('bootRun') {
+    workingDir = rootProject.projectDir
+    dependsOn ':flink-job:shadowJar'
+}

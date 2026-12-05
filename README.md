@@ -13,7 +13,7 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
 
 | Modul | Java | Nə edir |
 |---|---|---|
-| `flink-job` | 21 (`--release 21`) | Flink streaming job. Flink klasteri (`flink:2.3.0-java21`) Java 21-də işləyir və Java 26 bytecode-unu yükləyə bilmir, ona görə bu modul 21 üçün kompilyasiya olunur. |
+| `flink-job` | 21 (`options.release = 21`) | Flink streaming job. Flink klasteri (`flink:2.3.0-java21`) Java 21-də işləyir və Java 26 bytecode-unu yükləyə bilmir, ona görə bu modul 21 üçün kompilyasiya olunur. |
 | `spring-app` | 26 | Kafka-ya ödəniş yazır, Flink nəticələrini oxuyur, Flink job-u REST API ilə deploy və monitor edir. |
 
 ## İşə salmaq
@@ -22,15 +22,15 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
    ```powershell
    docker compose -f docker/docker-compose.yml up -d
    ```
-2. Build (JDK 26 ilə):
+2. Build (Gradle 9.7.1 wrapper; JDK 26-nı Gradle toolchain özü tapır):
    ```powershell
-   $env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-26.0.2.1"; .\mvnw.cmd package -DskipTests
+   .\gradlew.bat build -x test
    ```
 3. `spring-app`-ı işə sal: IntelliJ-də `SpringAppApplication` (Project SDK = 26), və ya:
    ```powershell
-   & "$env:USERPROFILE\.jdks\openjdk-26.0.2.1\bin\java.exe" -jar spring-app\target\spring-app-0.0.1-SNAPSHOT.jar
+   .\gradlew.bat :spring-app:bootRun
    ```
-   Tətbiq açılanda `flink-job/target/flink-job.jar` faylını Flink-ə yükləyir və job-u başladır (`app.flink.auto-deploy`). Job artıq işləyirsə, ikinci dəfə başlatmır.
+   Tətbiq açılanda `flink-job/build/libs/flink-job.jar` faylını Flink-ə yükləyir və job-u başladır (`app.flink.auto-deploy`). Job artıq işləyirsə, ikinci dəfə başlatmır.
 
 ## Ünvanlar
 
@@ -65,8 +65,64 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/flink/jobs` | Job-lar və statusları |
 | `POST /api/flink/deploy` | Job-u yüklə və başlat (işləyirsə toxunmur) |
 | `DELETE /api/flink/jobs/{jobId}` | Job-u dayandır (cancel) |
+| `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
+
+### Word count (txt fayl, Flink klasterində)
+
+```powershell
+curl.exe -F "file=@C:\path\to\sample.txt" http://localhost:8085/api/word-count
+```
+
+1. `spring-app` faylı `docker/data/wordcount/` qovluğuna yazır. Bu qovluq Flink konteynerlərində `/opt/flink/data/wordcount` kimi görünür (bind mount).
+2. `flink-job.jar`-dakı `WordCountJob`-u REST API ilə klasterə göndərir və job bitənə qədər gözləyir (`app.word-count.wait-seconds`).
+3. Job `print()` ilə `(söz,say)` cütlərini TaskManager stdout-una yazır. Onlara **Flink UI → Task Managers → (task manager) → Stdout** bölməsindən baxmaq olar. Linklər cavabdakı `stdoutUrls`-dadır.
+
+```
+word-count sample.txt> (flink,3)
+word-count sample.txt> (kafka,2)
+```
+
+Job uğurla bitəndə yüklənən fayl silinir. Uğursuz olanda fayl yoxlamaq üçün saxlanılır.
+
+Sözlər kiçik hərfə salınır. Hərf olmayan hər simvol (rəqəm, durğu işarəsi, boşluq) ayırıcı sayılır.
+
+TaskManager `STD_REDIRECT_TO_FILE=true` ilə işləyir, yoxsa UI-dakı Stdout boş qalar. Bunun nəticəsində TaskManager logları `docker logs`-da yox, Flink UI → Logs bölməsində görünür.
 
 Pəncərədəki cəm `--alert-threshold` (default 50000) həddinə çatanda `suspicious=true` olur. Parametrlər `spring-app/src/main/resources/application.yml` faylında, `app.flink.program-args` altındadır.
+
+## Real layihədə yeni Flink job-un yolu (K8s, CI/CD + GitOps)
+
+1. Yeni job-u `flink-job` layihəsində yazıb push edirsən.
+2. **GitLab CI** jar-ı build edir, image-i yığıb registry-yə yeni tag ilə push edir.
+3. Həmin CI `FlinkDeployment` YAML-ındakı `image:` tag-ını avtomatik yeniləyib Git-ə commit edir.
+4. **ArgoCD** Git-dəki dəyişikliyi görür və `kubectl apply`-ı özü edir. Flink operatoru savepoint götürür və job-u yeni image ilə yenidən başladır.
+
+Nəticədə push-dan sonra əllə heç nə etmirsən. Spring Boot-un deploy-u bundan asılı deyil, çünki Spring yalnız Kafka topic-lərini bilir.
+
+`.gitlab-ci.yml` nümunəsi:
+
+```yaml
+stages: [build, image, deploy]
+
+build:
+  stage: build
+  script: ./gradlew :flink-job:shadowJar
+  artifacts: { paths: [flink-job/build/libs/flink-job.jar] }
+
+image:
+  stage: image
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE/flink-job:$CI_COMMIT_SHORT_SHA .
+    - docker push $CI_REGISTRY_IMAGE/flink-job:$CI_COMMIT_SHORT_SHA
+
+deploy:
+  stage: deploy
+  script:
+    - sed -i "s|image: .*flink-job:.*|image: $CI_REGISTRY_IMAGE/flink-job:$CI_COMMIT_SHORT_SHA|" k8s/flink-jobs.yaml
+    - git commit -am "Deploy flink-job $CI_COMMIT_SHORT_SHA" && git push   # ArgoCD bunu görüb tətbiq edir
+```
+
+ArgoCD olmasa, `deploy` mərhələsində birbaşa `kubectl apply -f k8s/flink-jobs.yaml` yazmaq olar.
 
 ## Dayandırmaq
 

@@ -1,0 +1,5 @@
+rootProject.name = 'flink-kafka-lab'
+
+// flink-job  - Java 21 bytecode: the Flink cluster image (flink:2.3.0-java21) runs on Java 21.
+// spring-app - Java 26 + Spring Boot 4.2.
+include 'flink-job', 'spring-app'
