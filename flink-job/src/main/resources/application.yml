@@ -13,6 +13,9 @@ kafka:
   password: "${KAFKA_PASSWORD:}"
   ssl-truststore-location: ${KAFKA_TRUSTSTORE_LOCATION:}
   ssl-truststore-password: "${KAFKA_TRUSTSTORE_PASSWORD:}"
+  # Exactly-once sinks write into one Kafka transaction per checkpoint. 10 min: longer than a checkpoint,
+  # below the broker's transaction.max.timeout.ms (15 min by default).
+  transaction-timeout-ms: 600000
 
 mongo:
   # Docker lab: the "mongo" container. In K8s e.g. mongodb://user:pass@mongo.db.svc:27017 (from a Secret).

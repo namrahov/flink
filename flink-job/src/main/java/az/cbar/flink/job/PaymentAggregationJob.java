@@ -68,13 +68,15 @@ public class PaymentAggregationJob {
 
         aggregates
                 .sinkTo(KafkaConnectorFactory.sink(kafka,
-                        new JsonSerializationSchema<AccountWindowAggregate>(job.outputTopic(), AccountWindowAggregate::account)))
+                        new JsonSerializationSchema<AccountWindowAggregate>(job.outputTopic(), AccountWindowAggregate::account),
+                        JOB_NAME + "-aggregates"))
                 .name("kafka-" + job.outputTopic())
                 .uid("aggregates-sink");
 
         aggregates.getSideOutput(TOO_LATE)
                 .sinkTo(KafkaConnectorFactory.sink(kafka,
-                        new JsonSerializationSchema<PaymentEvent>(job.lateTopic(), PaymentEvent::fromAccount)))
+                        new JsonSerializationSchema<PaymentEvent>(job.lateTopic(), PaymentEvent::fromAccount),
+                        JOB_NAME + "-late"))
                 .name("kafka-" + job.lateTopic())
                 .uid("late-payments-sink");
 

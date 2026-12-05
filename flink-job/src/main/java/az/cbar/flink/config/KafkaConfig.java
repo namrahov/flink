@@ -2,7 +2,12 @@ package az.cbar.flink.config;
 
 import java.util.Properties;
 
-/** "kafka" section of application.yml: how every job of this jar connects to Kafka. */
+/**
+ * "kafka" section of application.yml: how every job of this jar connects to Kafka.
+ *
+ * @param transactionTimeoutMs timeout of the Kafka transactions the exactly-once sinks open per checkpoint; must be
+ *                             longer than a checkpoint interval and not above the broker's transaction.max.timeout.ms
+ */
 public record KafkaConfig(
         String bootstrapServers,
         String securityProtocol,
@@ -10,7 +15,8 @@ public record KafkaConfig(
         String username,
         String password,
         String sslTruststoreLocation,
-        String sslTruststorePassword
+        String sslTruststorePassword,
+        long transactionTimeoutMs
 ) {
 
     /** Kafka client properties for security; bootstrap servers are set separately by the builders. */

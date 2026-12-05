@@ -23,6 +23,7 @@ class ConfigLoaderTest {
         assertEquals(10, config.paymentAggregation().windowSeconds());
         assertEquals(0, new BigDecimal("50000").compareTo(config.paymentAggregation().alertThreshold()));
         assertFalse(config.kafka().toClientProperties().containsKey("sasl.jaas.config"));
+        assertEquals(600_000, config.kafka().transactionTimeoutMs());
         assertEquals("mongodb://mongo:27017", config.mongo().uri());
         assertEquals("users", config.orderHistory().usersTopic());
         assertEquals("orders", config.orderHistory().ordersTopic());

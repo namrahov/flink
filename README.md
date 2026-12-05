@@ -137,6 +137,28 @@ Invoke-RestMethod "http://localhost:8085/api/payments/late"
 
 Məntiqin testi: [PaymentAggregationEventTimeTest.java](flink-job/src/test/java/az/cbar/flink/job/PaymentAggregationEventTimeTest.java). Kafka-sız, seçilmiş timestamp-larla vaxtında, gecikmiş və çox gecikmiş halları yoxlayır.
 
+### Exactly-once (Kafka → Flink → Kafka)
+
+`payment-aggregation-job`-un Kafka sink-ləri (`payment-aggregates`, `payments-late`) **exactly-once**-dır: hər nəticə nə itir, nə də iki dəfə görünür.
+
+- Flink nəticələri Kafka **transaksiyası** içində yazır. Transaksiya yalnız checkpoint tamamlananda commit olunur ([KafkaConnectorFactory.java](flink-job/src/main/java/az/cbar/flink/kafka/KafkaConnectorFactory.java), `DeliveryGuarantee.EXACTLY_ONCE`).
+- Job çöksə, Flink son checkpoint-dən davam edir və açıq qalan transaksiyanı ləğv edir (abort).
+- Oxuyan tərəf mütləq `isolation.level=read_committed` istifadə etməlidir. Spring-də bu, `spring.kafka.consumer.isolation-level: read-committed` ayarıdır. Yoxsa ləğv olunmuş mesajları da görər.
+- Hər sink-in unikal `transactionalIdPrefix`-i var (`payment-aggregation-job-aggregates`, `...-late`). Kafka bu prefix ilə çökmüş köhnə cəhdin transaksiyalarını bloklayır.
+- `transaction-timeout-ms` (10 dəq.) checkpoint intervalından böyük, broker-in `transaction.max.timeout.ms`-indən (15 dəq.) kiçik olmalıdır.
+- Mənfi tərəfi: nəticələr yalnız checkpoint-də görünür, yəni ən çox 10 saniyə gecikmə olur.
+
+Test: ödənişlər axarkən TaskManager restart edildi. Sonra eyni pəncərələr oxundu:
+
+| Oxuyan | Pəncərə nəticəsi | Təkrar |
+|---|---|---|
+| `read_uncommitted` | 35 | 5 (ləğv olunmuş transaksiyadan) |
+| `read_committed` (spring-app) | 30 | 0 |
+
+`order-history-job` MongoDB-yə upsert edir (`_id` = sifariş id). Upsert idempotent olduğu üçün təkrar yazı nəticəni dəyişmir, ayrıca transaksiyaya ehtiyac yoxdur.
+
+Hələ at-least-once olan hissə Spring-in öz producer-ləridir (`payments`, `users`, `orders`). Onlar idempotentdir, amma Spring çöksə, eyni sətri yenidən göndərə bilər.
+
 ### Order history (PostgreSQL → Kafka → Flink join → MongoDB)
 
 1. **PostgreSQL:** `users` və `orders` cədvəlləri (`orders.user_id` → `users.id` foreign key). Liquibase yaradır, nümunə məlumatı da əlavə edir.
