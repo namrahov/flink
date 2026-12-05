@@ -1,5 +1,10 @@
 package az.cbar.flinklab.model;
 
-/** Outcome of deploying one Flink job: action is "started" or "already-running". */
-public record DeployResult(String name, String action, String jobId) {
+/**
+ * What the automatic reconcile did with one Flink job.
+ *
+ * @param action       "started" (empty state), "restored" (from checkpoint/savepoint) or "upgraded" (new jar)
+ * @param restoredFrom checkpoint or savepoint the job was started from, or null
+ */
+public record DeployResult(String name, String action, String jobId, String restoredFrom) {
 }

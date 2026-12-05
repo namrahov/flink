@@ -55,9 +55,16 @@ app:
     ui-url: http://localhost:8081
     # Built by: gradlew :flink-job:shadowJar. Resolved against the working dir, then its parent.
     job-jar: flink-job/build/libs/flink-job.jar
-    # Upload and start these jobs on startup when they are not already running.
+    # Keep these jobs running like a Kubernetes Flink operator would (FlinkJobService):
+    #  - not running        -> start from the newest retained checkpoint or savepoint
+    #  - jar was rebuilt    -> upgrade: stop with savepoint, start the new jar from it
+    #  - periodic savepoint -> keep the newest savepoints-to-keep, delete older ones
     # Kafka/Mongo addresses and topics live in flink-job's own application.yml.
     auto-deploy: true
+    reconcile-interval-ms: 60000
+    # 10 minutes in the lab; hours in production.
+    savepoint-interval-ms: 600000
+    savepoints-to-keep: 3
     jobs:
       - name: payment-aggregation-job
         entry-class: az.cbar.flink.job.PaymentAggregationJob
