@@ -33,9 +33,10 @@ public class FlinkController {
         return flinkJobService.jobs();
     }
 
+    /** Starts every long-running job (app.flink.jobs) that is not running yet. */
     @PostMapping("/deploy")
-    public DeployResult deploy() {
-        return flinkJobService.deploy();
+    public List<DeployResult> deploy() {
+        return flinkJobService.deployAll();
     }
 
     @DeleteMapping("/jobs/{jobId}")

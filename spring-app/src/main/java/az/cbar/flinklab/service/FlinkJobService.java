@@ -15,8 +15,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Runs jobs from flink-job.jar on the Docker Flink cluster: keeps the payment aggregation job running and
- * submits other entry classes (e.g. WordCountJob) on demand.
+ * Runs jobs from flink-job.jar on the Docker Flink cluster: keeps the long-running jobs of app.flink.jobs
+ * (payment aggregation, order history) running and submits other entry classes (e.g. WordCountJob) on demand.
  */
 @Service
 public class FlinkJobService {
@@ -38,23 +38,29 @@ public class FlinkJobService {
         if (!props.autoDeploy()) {
             return;
         }
-        try {
-            DeployResult result = deploy();
-            log.info("Flink job '{}': {} (jobId={})", props.jobName(), result.action(), result.jobId());
-        } catch (RuntimeException | LinkageError e) {
-            // The app still works as a Kafka producer/consumer; deploy later with POST /api/flink/deploy.
-            log.warn("Could not deploy Flink job on startup: {}", e.getMessage());
+        for (AppProperties.JobSpec spec : props.jobs()) {
+            try {
+                DeployResult result = deploy(spec);
+                log.info("Flink job '{}': {} (jobId={})", result.name(), result.action(), result.jobId());
+            } catch (RuntimeException | LinkageError e) {
+                // The app still works as a Kafka producer/consumer; deploy later with POST /api/flink/deploy.
+                log.warn("Could not deploy Flink job '{}' on startup: {}", spec.name(), e.getMessage());
+            }
         }
     }
 
-    /** Starts the payment aggregation job unless it is already running. */
-    public synchronized DeployResult deploy() {
-        Optional<Map<String, Object>> active = activeJob(props.jobName());
+    /** Starts every job of app.flink.jobs that is not already running. */
+    public List<DeployResult> deployAll() {
+        return props.jobs().stream().map(this::deploy).toList();
+    }
+
+    private synchronized DeployResult deploy(AppProperties.JobSpec spec) {
+        Optional<Map<String, Object>> active = activeJob(spec.name());
         if (active.isPresent()) {
-            return new DeployResult("already-running", String.valueOf(active.get().get("jid")));
+            return new DeployResult(spec.name(), "already-running", String.valueOf(active.get().get("jid")));
         }
-        String jobId = submit(props.entryClass(), props.programArgs(), props.parallelism());
-        return new DeployResult("started", jobId);
+        String jobId = submit(spec.entryClass(), spec.argsOrEmpty(), spec.parallelism());
+        return new DeployResult(spec.name(), "started", jobId);
     }
 
     /** Submits an entry class of flink-job.jar; returns the job id. */

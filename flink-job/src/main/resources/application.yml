@@ -14,6 +14,18 @@ kafka:
   ssl-truststore-location: ${KAFKA_TRUSTSTORE_LOCATION:}
   ssl-truststore-password: "${KAFKA_TRUSTSTORE_PASSWORD:}"
 
+mongo:
+  # Docker lab: the "mongo" container. In K8s e.g. mongodb://user:pass@mongo.db.svc:27017 (from a Secret).
+  uri: "${MONGO_URI:mongodb://mongo:27017}"
+  database: ${MONGO_DATABASE:flinklab}
+
+order-history:
+  users-topic: users
+  orders-topic: orders
+  group-id: flink-order-history
+  collection: order_history
+  checkpoint-interval-seconds: 10
+
 payment-aggregation:
   input-topic: payments
   output-topic: payment-aggregates

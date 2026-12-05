@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - include:
+      file: changes/001-users-orders.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-seed-users-orders.sql
+      relativeToChangelogFile: true
