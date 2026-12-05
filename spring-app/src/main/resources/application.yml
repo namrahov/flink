@@ -19,6 +19,10 @@ spring:
       ddl-auto: none        # the schema is owned by Liquibase
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yml
+  jackson:
+    deserialization:
+      # Older payment-aggregates messages have no "lateUpdate"; treat a missing boolean as false instead of failing.
+      fail-on-null-for-primitives: false
   kafka:
     # EXTERNAL listener of the Kafka container (docker/docker-compose.yml)
     bootstrap-servers: localhost:9096
@@ -31,6 +35,9 @@ spring:
     consumer:
       group-id: spring-app-aggregates
       auto-offset-reset: earliest
+      # Flink writes payment-aggregates / payments-late in Kafka transactions (exactly-once). read_committed:
+      # see only committed records, never those of a transaction Flink aborted after a failure.
+      isolation-level: read-committed
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
