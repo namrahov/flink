@@ -7,9 +7,12 @@ import java.util.List;
 @ConfigurationProperties("app")
 public record AppProperties(Topics topics, Sync sync, Flink flink, WordCount wordCount) {
 
-    /** @param late payments that reached Flink after their window was final */
+    /**
+     * @param late         payments that reached Flink after their window was final
+     * @param orderHistory orders joined with their users by Flink, saved to MongoDB by spring-app
+     */
     public record Topics(String payments, String aggregates, String late, String users, String orders,
-                         int partitions) {
+                         String orderHistory, int partitions) {
     }
 
     /** PostgreSQL -> Kafka sync of the users and orders tables. */

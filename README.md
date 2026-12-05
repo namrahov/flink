@@ -8,7 +8,8 @@ spring-app ──POST /api/payments──▶ Kafka "payments" ──▶ Flink jo
      └──────── @KafkaListener ◀── Kafka "payment-aggregates" ◀──┘
 
 PostgreSQL (users, orders) ──spring-app @Scheduled──▶ Kafka "users" + "orders"
-     ──▶ Flink OrderHistoryJob (join: orders.user_id = users.id) ──▶ MongoDB order_history
+     ──▶ Flink OrderHistoryJob (join: orders.user_id = users.id) ──▶ Kafka "order-history"
+     ──▶ spring-app @KafkaListener ──▶ MongoDB order_history
 
 spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / cancel
 ```
@@ -77,6 +78,7 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/flink/jobs` | Job-lar və statusları |
 | `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
 | `POST /api/sync` | PostgreSQL-də dəyişən `users` və `orders` sətirlərini indi Kafka-ya göndərir (scheduler-in etdiyi iş) |
+| `GET /api/order-history?userId=&limit=` | MongoDB-dəki sifarişlər istifadəçisi ilə birlikdə, ən yenisi əvvəl |
 
 ### Checkpoint və savepoint (MinIO, avtomatik)
 
@@ -166,16 +168,18 @@ Test: ödənişlər axarkən TaskManager restart edildi. Sonra eyni pəncərəl�
 | `read_uncommitted` | 35 | 5 (ləğv olunmuş transaksiyadan) |
 | `read_committed` (spring-app) | 30 | 0 |
 
-`order-history-job` MongoDB-yə upsert edir (`_id` = sifariş id). Upsert idempotent olduğu üçün təkrar yazı nəticəni dəyişmir, ayrıca transaksiyaya ehtiyac yoxdur.
+`order-history-job`-un `order-history` sink-i də exactly-once-dır. Spring onu Mongo-ya `_id` = sifariş id ilə yazır, `save()` eyni sənədi əvəz etdiyi üçün təkrar mesaj nəticəni dəyişmir.
 
 Hələ at-least-once olan hissə Spring-in öz producer-ləridir (`payments`, `users`, `orders`). Onlar idempotentdir, amma Spring çöksə, eyni sətri yenidən göndərə bilər.
 
-### Order history (PostgreSQL → Kafka → Flink join → MongoDB)
+### Order history (PostgreSQL → Kafka → Flink join → Kafka → Spring → MongoDB)
 
 1. **PostgreSQL:** `users` və `orders` cədvəlləri (`orders.user_id` → `users.id` foreign key). Liquibase yaradır, nümunə məlumatı da əlavə edir.
 2. **spring-app:** `DbToKafkaSyncService` hər 30 saniyədən bir (`app.sync.fixed-delay-ms`) son işdən bəri yaranan və ya dəyişən sətirləri `batch-size` (100) ölçülü hissələrlə `users` və `orders` topic-lərinə göndərir. Harada qaldığını `sync_state` cədvəlində saxlayır. `POST /api/sync` eyni işi dərhal edir.
-3. **Flink `OrderHistoryJob`:** iki topic-i `user_id` ilə birləşdirir (`UserOrderJoinFunction`). Hər istifadəçinin son versiyası və sifarişləri Flink state-ində saxlanır. Sifariş istifadəçidən əvvəl gəlsə, gözləyir. İstifadəçi dəyişəndə onun bütün sifarişləri yenidən yazılır.
-4. **MongoDB:** hər sifariş üçün bir sənəd (`_id` = sifariş id). Upsert olduğu üçün təkrar mesajlar zərərsizdir.
+3. **Flink `OrderHistoryJob`:** iki topic-i `user_id` ilə birləşdirir (`UserOrderJoinFunction`). Hər istifadəçinin son versiyası və sifarişləri Flink state-ində saxlanır. Sifariş istifadəçidən əvvəl gəlsə, gözləyir. İstifadəçi dəyişəndə onun sifarişləri yenidən göndərilir. Nəticəni `order-history` topic-inə yazır (exactly-once, key = sifariş id). Flink verilənlər bazası ilə işləmir, yalnız hesablayır.
+4. **spring-app → MongoDB:** `OrderHistoryService` `order-history`-ni oxuyur və hər sifarişi bir sənəd kimi yazır (`_id` = sifariş id). `order_history` kolleksiyasının sahibi Spring-dir: oxumaq üçün `GET /api/order-history?userId=` endpoint-i var.
+
+Niyə Flink birbaşa Mongo-ya yazmır: hər verilənlər bazasının sahibi bir servis olsun. Sxem, validasiya və API bir yerdə qalır, Flink isə yalnız emal edib nəticəni Kafka-ya verir.
 
 ```json
 { "_id": 3, "orderId": 3, "product": "Phone", "quantity": 1, "amount": 1899.99, "currency": "AZN", "status": "NEW",
@@ -226,7 +230,6 @@ Kafka ünvanı, təhlükəsizlik, topic-lər, pəncərə və hədd [flink-job/sr
 | `job` | Job-ların `main`-i: yalnız axını qurur |
 | `config` | `application.yml` yükləyicisi və config record-ları |
 | `kafka` | `KafkaConnectorFactory`: Kafka source və sink yalnız burada yaradılır |
-| `mongo` | `MongoOrderHistorySink`: MongoDB-yə upsert (Flink 2.x üçün rəsmi Mongo connector hələ yoxdur) |
 | `function` | Flink funksiyaları (parse, aggregate, window, join, tokenizer) |
 | `model` | Məlumat sinifləri |
 | `serialization` | Kafka-ya yazma formatı |

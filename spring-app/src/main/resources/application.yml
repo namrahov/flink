@@ -19,6 +19,9 @@ spring:
       ddl-auto: none        # the schema is owned by Liquibase
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yml
+  mongodb:
+    # MongoDB container from docker/docker-compose.yml; spring-app owns the order_history collection.
+    uri: mongodb://localhost:27017/flinklab
   jackson:
     deserialization:
       # Older payment-aggregates messages have no "lateUpdate"; treat a missing boolean as false instead of failing.
@@ -50,6 +53,8 @@ app:
     # PostgreSQL tables synced to Kafka; OrderHistoryJob joins them.
     users: users
     orders: orders
+    # Flink's join result (one message per order with its user); spring-app saves it to MongoDB.
+    order-history: order-history
     partitions: 3
   sync:
     # PostgreSQL -> Kafka: rows created/updated since the last run, sent in batches.

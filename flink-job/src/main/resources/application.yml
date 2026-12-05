@@ -17,16 +17,12 @@ kafka:
   # below the broker's transaction.max.timeout.ms (15 min by default).
   transaction-timeout-ms: 600000
 
-mongo:
-  # Docker lab: the "mongo" container. In K8s e.g. mongodb://user:pass@mongo.db.svc:27017 (from a Secret).
-  uri: "${MONGO_URI:mongodb://mongo:27017}"
-  database: ${MONGO_DATABASE:flinklab}
-
 order-history:
   users-topic: users
   orders-topic: orders
+  # Joined result (one message per order with its user). spring-app consumes it and owns the MongoDB collection.
+  output-topic: order-history
   group-id: flink-order-history
-  collection: order_history
   # State TTL: an order is removed from Flink's join state this many days after its last change. Users are kept.
   order-ttl-days: 30
   checkpoint-interval-seconds: 10
