@@ -36,18 +36,8 @@ app:
     job-name: payment-aggregation-job
     entry-class: az.cbar.flink.job.PaymentAggregationJob
     parallelism: 2
-    # The job runs inside Docker, so it reaches Kafka through the INTERNAL listener.
-    program-args:
-      - --bootstrap-servers
-      - kafka:29092
-      - --input-topic
-      - payments
-      - --output-topic
-      - payment-aggregates
-      - --window-seconds
-      - "10"
-      - --alert-threshold
-      - "50000"
+    # Kafka address, topics, window and threshold live in flink-job's own application.yml.
+    program-args: []
     # Upload and start the job on startup when it is not already running.
     auto-deploy: true
   word-count:

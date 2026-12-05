@@ -1,4 +1,4 @@
-package az.cbar.flink.job;
+package az.cbar.flink.model;
 
 import java.math.BigDecimal;
 
