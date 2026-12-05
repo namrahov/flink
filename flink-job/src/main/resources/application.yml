@@ -27,6 +27,8 @@ order-history:
   orders-topic: orders
   group-id: flink-order-history
   collection: order_history
+  # State TTL: an order is removed from Flink's join state this many days after its last change. Users are kept.
+  order-ttl-days: 30
   checkpoint-interval-seconds: 10
 
 payment-aggregation:

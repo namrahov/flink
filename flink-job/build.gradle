@@ -42,6 +42,11 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation "org.apache.flink:flink-streaming-java:${flinkVersion}"
     testImplementation "org.apache.flink:flink-clients:${flinkVersion}"   // local Flink for the event-time test
+    // Operator test harness (UserOrderJoinFunctionTest): lives in Flink's test jars.
+    testImplementation "org.apache.flink:flink-streaming-java:${flinkVersion}:tests"
+    testImplementation "org.apache.flink:flink-runtime:${flinkVersion}:tests"
+    testImplementation "org.apache.flink:flink-core:${flinkVersion}:tests"
+    testImplementation "org.apache.flink:flink-test-utils-junit:${flinkVersion}"
 }
 
 tasks.withType(Test).configureEach {

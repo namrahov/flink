@@ -28,6 +28,7 @@ class ConfigLoaderTest {
         assertEquals("users", config.orderHistory().usersTopic());
         assertEquals("orders", config.orderHistory().ordersTopic());
         assertEquals("order_history", config.orderHistory().collection());
+        assertEquals(30, config.orderHistory().orderTtlDays());
     }
 
     @Test
