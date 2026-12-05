@@ -5,4 +5,5 @@ build/
 *.log
 .claude/settings.local.json
 docker/data/
+docker/.env
 .DS_Store

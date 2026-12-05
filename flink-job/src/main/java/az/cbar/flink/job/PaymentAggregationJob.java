@@ -57,21 +57,26 @@ public class PaymentAggregationJob {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.enableCheckpointing(Duration.ofSeconds(job.checkpointIntervalSeconds()).toMillis());
 
+        // uid(): a stable id per stateful operator. A savepoint stores state under these ids, so a new version of
+        // the job finds its old state again. Never change a uid once the job runs in production.
         DataStream<PaymentEvent> payments = env.fromSource(
-                KafkaConnectorFactory.jsonSource(kafka, job.inputTopic(), job.groupId(), PaymentEvent.class),
-                eventTimeStrategy(job), "kafka-" + job.inputTopic());
+                        KafkaConnectorFactory.jsonSource(kafka, job.inputTopic(), job.groupId(), PaymentEvent.class),
+                        eventTimeStrategy(job), "kafka-" + job.inputTopic())
+                .uid("payments-source");
 
         SingleOutputStreamOperator<AccountWindowAggregate> aggregates = aggregate(payments, job);
 
         aggregates
                 .sinkTo(KafkaConnectorFactory.sink(kafka,
                         new JsonSerializationSchema<AccountWindowAggregate>(job.outputTopic(), AccountWindowAggregate::account)))
-                .name("kafka-" + job.outputTopic());
+                .name("kafka-" + job.outputTopic())
+                .uid("aggregates-sink");
 
         aggregates.getSideOutput(TOO_LATE)
                 .sinkTo(KafkaConnectorFactory.sink(kafka,
                         new JsonSerializationSchema<PaymentEvent>(job.lateTopic(), PaymentEvent::fromAccount)))
-                .name("kafka-" + job.lateTopic());
+                .name("kafka-" + job.lateTopic())
+                .uid("late-payments-sink");
 
         env.execute(JOB_NAME);
     }
@@ -93,11 +98,13 @@ public class PaymentAggregationJob {
         return payments
                 .filter(payment -> payment.fromAccount() != null && payment.amount() != null)
                 .name("valid-payments")
+                .uid("valid-payments")
                 .keyBy(PaymentEvent::fromAccount)
                 .window(TumblingEventTimeWindows.of(Duration.ofSeconds(job.windowSeconds())))
                 .allowedLateness(Duration.ofSeconds(job.allowedLatenessSeconds()))
                 .sideOutputLateData(TOO_LATE)
                 .aggregate(new PaymentStatsAggregator(), new ToAccountAggregateFunction(job.alertThreshold()))
-                .name("window-aggregate");
+                .name("window-aggregate")
+                .uid("payment-window");
     }
 }

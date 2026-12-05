@@ -16,7 +16,14 @@ public record AppProperties(Topics topics, Sync sync, Flink flink, WordCount wor
     public record Sync(boolean enabled, long initialDelayMs, long fixedDelayMs, int batchSize) {
     }
 
-    public record Flink(String restUrl, String uiUrl, String jobJar, boolean autoDeploy, List<JobSpec> jobs) {
+    /**
+     * @param autoDeploy          keep the jobs of {@code jobs} running (start, restore, upgrade) automatically
+     * @param reconcileIntervalMs how often to check that every job runs the current jar
+     * @param savepointIntervalMs how often to take a savepoint of every running job
+     * @param savepointsToKeep    newest savepoints kept per job; older ones are deleted
+     */
+    public record Flink(String restUrl, String uiUrl, String jobJar, boolean autoDeploy, long reconcileIntervalMs,
+                        long savepointIntervalMs, int savepointsToKeep, List<JobSpec> jobs) {
     }
 
     /** A long-running job of flink-job.jar that spring-app keeps running on the cluster. */

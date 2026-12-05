@@ -13,6 +13,9 @@
 #   27017 - MongoDB (order_history)                       -> mongodb://localhost:27017
 # Inside the Docker network: kafka:29092, mongo:27017
 #
+# Flink checkpoints/savepoints: s3://flink-lab in the ecis-file-service MinIO (localhost:9000, started separately).
+# Credentials come from docker/.env (not committed; template: docker/.env.example).
+#
 # Host port 9096 on purpose: twitter (9092), facebook (9094) and youtube (9095) have their own Kafka.
 # Host port 5434 on purpose: 5432 and 5433 are used by PostgreSQL servers installed on the host.
 name: flink-kafka-lab
@@ -82,18 +85,47 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     restart: unless-stopped
 
+  # One-shot: creates the bucket for Flink checkpoints/savepoints in MinIO, then exits.
+  # MinIO itself is not part of this file: it is the ecis-file-service MinIO on host port 9000 (see .env).
+  minio-init:
+    image: ${MC_IMAGE}
+    container_name: flink-lab-minio-init
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set minio "${MINIO_ENDPOINT}" "${MINIO_ACCESS_KEY}" "${MINIO_SECRET_KEY}" &&
+        mc mb --ignore-existing "minio/${FLINK_BUCKET}" &&
+        mc ls minio
+    restart: "no"
+
+  # Checkpoints and savepoints go to MinIO (S3 API), so Flink state survives container restarts and
+  # job upgrades. The same settings are needed on the JobManager and the TaskManager.
   jobmanager:
     image: flink:2.3.0-java21
     container_name: flink-lab-jobmanager
     hostname: jobmanager
     command: jobmanager
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
     ports:
       - "8081:8081"
     environment:
+      # Built-in S3 file system plugin (from /opt/flink/opt), needed for s3:// paths.
+      ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-presto-2.3.0.jar
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
         jobmanager.memory.process.size: 1600m
         parallelism.default: 2
+        s3.endpoint: ${MINIO_ENDPOINT}
+        s3.path.style.access: true
+        s3.access-key: ${MINIO_ACCESS_KEY}
+        s3.secret-key: ${MINIO_SECRET_KEY}
+        state.backend.type: hashmap
+        execution.checkpointing.dir: s3://${FLINK_BUCKET}/checkpoints
+        execution.checkpointing.savepoint-dir: s3://${FLINK_BUCKET}/savepoints
+        execution.checkpointing.num-retained: 3
+        execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
     volumes:
       # Files uploaded to spring-app (POST /api/word-count) land here; WordCountJob reads them.
       - ./data/wordcount:/opt/flink/data/wordcount
@@ -106,11 +138,21 @@ services:
     depends_on:
       - jobmanager
     environment:
+      ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-presto-2.3.0.jar
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
         taskmanager.numberOfTaskSlots: 8
         taskmanager.memory.process.size: 2048m
         parallelism.default: 2
+        s3.endpoint: ${MINIO_ENDPOINT}
+        s3.path.style.access: true
+        s3.access-key: ${MINIO_ACCESS_KEY}
+        s3.secret-key: ${MINIO_SECRET_KEY}
+        state.backend.type: hashmap
+        execution.checkpointing.dir: s3://${FLINK_BUCKET}/checkpoints
+        execution.checkpointing.savepoint-dir: s3://${FLINK_BUCKET}/savepoints
+        execution.checkpointing.num-retained: 3
+        execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
       # Write stdout (print() sinks) to the .out file so Flink UI -> Task Managers -> Stdout can show it.
       # Read by bin/flink-console.sh. Side effect: TaskManager logs are in Flink UI -> Logs, not in `docker logs`.
       STD_REDIRECT_TO_FILE: "true"

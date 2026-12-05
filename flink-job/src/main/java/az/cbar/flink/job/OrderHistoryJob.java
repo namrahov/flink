@@ -44,24 +44,31 @@ public class OrderHistoryJob {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.enableCheckpointing(Duration.ofSeconds(job.checkpointIntervalSeconds()).toMillis());
 
+        // uid(): stable operator ids, so the users/orders kept in the join state survive an upgrade via savepoint.
         DataStream<UserEvent> users = env
                 .fromSource(KafkaConnectorFactory.stringSource(kafka, job.usersTopic(), job.groupId()),
                         WatermarkStrategy.noWatermarks(), "kafka-" + job.usersTopic())
+                .uid("users-source")
                 .flatMap(new JsonParseFunction<>(UserEvent.class))
-                .name("parse-users");
+                .name("parse-users")
+                .uid("parse-users");
 
         DataStream<OrderEvent> orders = env
                 .fromSource(KafkaConnectorFactory.stringSource(kafka, job.ordersTopic(), job.groupId()),
                         WatermarkStrategy.noWatermarks(), "kafka-" + job.ordersTopic())
+                .uid("orders-source")
                 .flatMap(new JsonParseFunction<>(OrderEvent.class))
-                .name("parse-orders");
+                .name("parse-orders")
+                .uid("parse-orders");
 
         users.connect(orders)
                 .keyBy(UserEvent::id, OrderEvent::userId)   // orders.user_id = users.id
                 .process(new UserOrderJoinFunction())
                 .name("join-user-order")
+                .uid("user-order-join")
                 .sinkTo(new MongoOrderHistorySink(mongo.uri(), mongo.database(), job.collection()))
-                .name("mongo-" + job.collection());
+                .name("mongo-" + job.collection())
+                .uid("order-history-sink");
 
         env.execute(JOB_NAME);
     }

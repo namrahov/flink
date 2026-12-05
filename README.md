@@ -22,19 +22,23 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
 
 ## İşə salmaq
 
-1. Infrastrukturu qaldır (Kafka, Kafka UI, Flink JobManager + TaskManager, PostgreSQL, MongoDB):
+1. Flink checkpoint və savepoint-ləri MinIO-da saxlayır. `ecis-file-service` layihəsinin MinIO-su (port 9000) işləməlidir, credential-lar isə `docker/.env` faylında olmalıdır. Bu fayl git-ə düşmür, şablonu `docker/.env.example`-dır.
+   ```powershell
+   docker start ecis-file-service-minio-1
+   ```
+2. Infrastrukturu qaldır (Kafka, Kafka UI, Flink JobManager + TaskManager, PostgreSQL, MongoDB; `minio-init` `flink-lab` bucket-ını yaradır):
    ```powershell
    docker compose -f docker/docker-compose.yml up -d
    ```
-2. Build (Gradle 9.7.1 wrapper; JDK 26-nı Gradle toolchain özü tapır):
+3. Build (Gradle 9.7.1 wrapper; JDK 26-nı Gradle toolchain özü tapır):
    ```powershell
    .\gradlew.bat build -x test
    ```
-3. `spring-app`-ı işə sal: IntelliJ-də `SpringAppApplication` (Project SDK = 26), və ya:
+4. `spring-app`-ı işə sal: IntelliJ-də `SpringAppApplication` (Project SDK = 26), və ya:
    ```powershell
    .\gradlew.bat :spring-app:bootRun
    ```
-   Tətbiq açılanda Liquibase PostgreSQL cədvəllərini yaradır. Sonra `flink-job/build/libs/flink-job.jar` faylını Flink-ə yükləyir və `app.flink.jobs`-dakı job-ları başladır: `payment-aggregation-job` və `order-history-job`. İşləyən job ikinci dəfə başladılmır.
+   Tətbiq açılanda Liquibase PostgreSQL cədvəllərini yaradır. Sonra `app.flink.jobs`-dakı job-ları (`payment-aggregation-job`, `order-history-job`) avtomatik idarə edir. Ətraflı: "Checkpoint və savepoint" bölməsi.
 
 ## Ünvanlar
 
@@ -47,6 +51,7 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
 | spring-app | http://localhost:8085 |
 | PostgreSQL | `jdbc:postgresql://localhost:5434/flinklab` (user/parol: `flinklab`) |
 | MongoDB | `mongodb://localhost:27017`, DB `flinklab`, kolleksiya `order_history` |
+| MinIO (ecis-file-service) | http://localhost:9001 (console), bucket `flink-lab` |
 
 Host portu 9096 seçilib, çünki `twitter` (9092), `facebook` (9094) və `youtube` (9095) layihələrinin öz Kafka-ları var. PostgreSQL üçün 5434 seçilib, çünki 5432 və 5433 kompüterdə quraşdırılmış PostgreSQL-lərdədir.
 
@@ -70,10 +75,34 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/aggregates?limit=&suspiciousOnly=` | Flink-in hesabladığı son pəncərələr |
 | `GET /api/flink/overview` | Flink klaster xülasəsi |
 | `GET /api/flink/jobs` | Job-lar və statusları |
-| `POST /api/flink/deploy` | `app.flink.jobs`-dakı job-ları başlat (işləyənlərə toxunmur) |
-| `DELETE /api/flink/jobs/{jobId}` | Job-u dayandır (cancel) |
 | `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
 | `POST /api/sync` | PostgreSQL-də dəyişən `users` və `orders` sətirlərini indi Kafka-ya göndərir (scheduler-in etdiyi iş) |
+
+### Checkpoint və savepoint (MinIO, avtomatik)
+
+| | Checkpoint | Savepoint |
+|---|---|---|
+| Kim götürür | Flink özü, hər 10 san. | Spring, avtomatik (periodik və upgrade zamanı) |
+| Nə üçün | Job çökəndə ondan davam etmək | Versiya yeniləmək, müntəzəm ehtiyat nüsxə |
+| Harada | `s3://flink-lab/checkpoints/<jobId>/chk-N` | `s3://flink-lab/savepoints/savepoint-...` |
+
+Heç nəyi əllə çağırmaq lazım deyil. `FlinkJobService` K8s-dəki Flink Operator-un işini görür:
+
+1. **Reconcile** (startup-da və hər `reconcile-interval-ms`, default 60 san.):
+   - Job işləmirsə (çöküb, cancel olunub, JobManager restart olub), ən yeni state-dən başladılır. Bu, əvvəlki run-ın son checkpoint-i və ya ən son savepoint-dir, hansı daha yenidirsə (`restored`).
+   - Job köhnə jar ilə işləyirsə, avtomatik upgrade olunur: yeni jar əvvəlcə yüklənir, sonra köhnə job savepoint ilə dayandırılır, yenisi həmin savepoint-dən başlayır (`upgraded`). Hansı jar ilə işlədiyi `flink_job_version` cədvəlində SHA-256 kimi saxlanır.
+2. **Periodik savepoint** (hər `savepoint-interval-ms`, lab-da 10 dəq.): hər işləyən job üçün götürülür və `flink_savepoint` cədvəlinə yazılır. Son `savepoints-to-keep` (3) saxlanır, köhnələr MinIO-dan silinir.
+
+Yeni versiyanı yaymaq üçün jar-ı build etmək kifayətdir, ən çox 1 dəqiqə sonra job state-i ilə birlikdə yenilənir:
+```powershell
+.\gradlew.bat :flink-job:shadowJar
+```
+Kod dəyişməyibsə, jar bayt-bayt eyni çıxır (Gradle 9 reproducible build) və upgrade olmur.
+
+Digər qeydlər:
+- Flink-in S3 plugin-i (`flink-s3-fs-presto`) və MinIO ayarları `docker-compose.yml`-dadır. Checkpoint-lər job cancel olunanda da silinmir (`RETAIN_ON_CANCELLATION`), son 3-ü saxlanır.
+- Job-larda hər stateful operatorun sabit `uid`-i var. Savepoint state-i bu id-lərlə saxlayır, ona görə `uid` sonradan dəyişdirilməməlidir.
+- JobManager restart olandan sonra onun yaddaşındakı job tarixçəsi itir. Onda job ən son **savepoint**-dən bərpa olunur, checkpoint-dən yox. Tam avtomatik bərpa üçün Flink HA lazımdır (K8s-də Flink Operator).
 
 ### Event time və watermark (`payment-aggregation-job`)
 
