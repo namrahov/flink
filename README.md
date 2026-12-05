@@ -13,7 +13,7 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
 
 | Modul | Java | Nə edir |
 |---|---|---|
-| `flink-job` | 21 (`--release 21`) | Flink streaming job. Flink klasteri (`flink:2.3.0-java21`) Java 21-də işləyir və Java 26 bytecode-unu yükləyə bilmir, ona görə bu modul 21 üçün kompilyasiya olunur. |
+| `flink-job` | 21 (`options.release = 21`) | Flink streaming job. Flink klasteri (`flink:2.3.0-java21`) Java 21-də işləyir və Java 26 bytecode-unu yükləyə bilmir, ona görə bu modul 21 üçün kompilyasiya olunur. |
 | `spring-app` | 26 | Kafka-ya ödəniş yazır, Flink nəticələrini oxuyur, Flink job-u REST API ilə deploy və monitor edir. |
 
 ## İşə salmaq
@@ -22,15 +22,15 @@ spring-app ──Flink REST (:8081)──▶ jar upload + job start / status / c
    ```powershell
    docker compose -f docker/docker-compose.yml up -d
    ```
-2. Build (JDK 26 ilə):
+2. Build (Gradle 9.7.1 wrapper; JDK 26-nı Gradle toolchain özü tapır):
    ```powershell
-   $env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-26.0.2.1"; .\mvnw.cmd package -DskipTests
+   .\gradlew.bat build -x test
    ```
 3. `spring-app`-ı işə sal: IntelliJ-də `SpringAppApplication` (Project SDK = 26), və ya:
    ```powershell
-   & "$env:USERPROFILE\.jdks\openjdk-26.0.2.1\bin\java.exe" -jar spring-app\target\spring-app-0.0.1-SNAPSHOT.jar
+   .\gradlew.bat :spring-app:bootRun
    ```
-   Tətbiq açılanda `flink-job/target/flink-job.jar` faylını Flink-ə yükləyir və job-u başladır (`app.flink.auto-deploy`). Job artıq işləyirsə, ikinci dəfə başlatmır.
+   Tətbiq açılanda `flink-job/build/libs/flink-job.jar` faylını Flink-ə yükləyir və job-u başladır (`app.flink.auto-deploy`). Job artıq işləyirsə, ikinci dəfə başlatmır.
 
 ## Ünvanlar
 
@@ -65,6 +65,22 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/flink/jobs` | Job-lar və statusları |
 | `POST /api/flink/deploy` | Job-u yüklə və başlat (işləyirsə toxunmur) |
 | `DELETE /api/flink/jobs/{jobId}` | Job-u dayandır (cancel) |
+| `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri Flink ilə sayır, `(söz,say)` cütlərini konsola çap edir və JSON qaytarır |
+
+### Word count (txt fayl)
+
+```powershell
+curl.exe -F "file=@C:\path\to\sample.txt" http://localhost:8085/api/word-count
+```
+
+Bu iş Docker-dəki klasterdə yox, `spring-app`-ın öz JVM-ində lokal Flink mini-klasterində (BATCH rejimi) işləyir. Ona görə Flink-in `print()` çıxışı birbaşa tətbiqin konsoluna (IntelliJ Run pəncərəsinə) düşür:
+
+```
+word-count> (flink,3)
+word-count> (kafka,2)
+```
+
+Sözlər kiçik hərfə salınır. Hərf olmayan hər simvol (rəqəm, durğu işarəsi, boşluq) ayırıcı sayılır.
 
 Pəncərədəki cəm `--alert-threshold` (default 50000) həddinə çatanda `suspicious=true` olur. Parametrlər `spring-app/src/main/resources/application.yml` faylında, `app.flink.program-args` altındadır.
 

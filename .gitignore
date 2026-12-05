@@ -1,5 +1,7 @@
-target/
+.gradle/
+build/
 .idea/
 *.iml
 *.log
+.claude/settings.local.json
 .DS_Store

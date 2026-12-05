@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: spring-app
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
   kafka:
     # EXTERNAL listener of the Kafka container (docker/docker-compose.yml)
     bootstrap-servers: localhost:9096
@@ -26,8 +30,8 @@ app:
     partitions: 3
   flink:
     rest-url: http://localhost:8081
-    # Built by: mvnw -pl flink-job package. Resolved against the working dir, then its parent.
-    job-jar: flink-job/target/flink-job.jar
+    # Built by: gradlew :flink-job:shadowJar. Resolved against the working dir, then its parent.
+    job-jar: flink-job/build/libs/flink-job.jar
     job-name: payment-aggregation-job
     entry-class: az.cbar.flink.job.PaymentAggregationJob
     parallelism: 2
@@ -45,6 +49,15 @@ app:
       - "50000"
     # Upload and start the job on startup when it is not already running.
     auto-deploy: true
+
+logging:
+  level:
+    # The embedded Flink mini-cluster is very chatty at INFO.
+    org.apache.flink: WARN
+    org.apache.pekko: WARN
+    # After executeAndCollect() has read all results, the per-job mini-cluster shuts down and the fetcher
+    # logs a harmless "Failed to get job status ... Some data might be lost" warning with a stack trace.
+    org.apache.flink.streaming.api.operators.collect.CollectResultFetcher: ERROR
 
 management:
   endpoints:

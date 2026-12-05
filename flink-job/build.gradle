@@ -1,0 +1,59 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.6.1'
+}
+
+description = 'Flink streaming job: payments (Kafka) -> per-account window aggregates (Kafka)'
+
+ext {
+    flinkVersion = '2.3.0'
+    flinkConnectorKafkaVersion = '5.1.0-2.3'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(26)
+    }
+}
+
+// Compiled with JDK 26 but for Java 21: the Flink cluster runs on Java 21 and cannot load Java 26 bytecode.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}
+
+dependencies {
+    // Provided by the Flink cluster at runtime
+    compileOnly "org.apache.flink:flink-streaming-java:${flinkVersion}"
+    compileOnly "org.apache.flink:flink-clients:${flinkVersion}"
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
+
+    // Bundled into the job jar
+    implementation "org.apache.flink:flink-connector-kafka:${flinkConnectorKafkaVersion}"
+    // The Kafka connector declares it "provided"; Flink docs say to bundle it with the job.
+    implementation "org.apache.flink:flink-connector-base:${flinkVersion}"
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.20.1'
+}
+
+tasks.named('jar') {
+    // Only the fat jar below is deployed.
+    enabled = false
+}
+
+tasks.named('shadowJar') {
+    archiveFileName = 'flink-job.jar'
+    mergeServiceFiles()
+    manifest {
+        attributes 'Main-Class': 'az.cbar.flink.job.PaymentAggregationJob'
+    }
+    dependencies {
+        exclude(dependency('org.apache.flink:flink-shaded-force-shading:.*'))
+        exclude(dependency('com.google.code.findbugs:jsr305:.*'))
+        exclude(dependency('org.slf4j:.*:.*'))
+        exclude(dependency('org.apache.logging.log4j:.*:.*'))
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('shadowJar')
+}
