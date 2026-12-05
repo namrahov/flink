@@ -138,36 +138,55 @@ public class FlinkJobService {
         }
     }
 
-    /** One job: nothing to do (empty), started/restored, or upgraded to the current jar. */
+    /**
+     * One job: nothing to do (empty), started/restored, or restarted from a savepoint because the jar ("upgraded"),
+     * the parallelism ("rescaled") or the program arguments ("reconfigured") differ from how it is running.
+     */
     private Optional<DeployResult> reconcile(AppProperties.JobSpec spec) {
         String sha = currentJarSha256();
+        String args = String.join(" ", spec.argsOrEmpty());
         Optional<FlinkJobVersion> version = versions.findById(spec.name());
         Optional<String> running = activeJobId(spec.name());
 
         if (running.isPresent()) {
-            if (version.isPresent() && version.get().getJarSha256().equals(sha)) {
+            String change = change(version, sha, spec.parallelism(), args);
+            if (change == null) {
                 return Optional.empty();
             }
-            // The jar was rebuilt (or the running build is unknown): upgrade, keeping the state.
-            // Upload the new jar first, so a failed upload never leaves the job stopped.
+            // Restart keeping the state. Upload the new jar first, so a failed upload never leaves the job stopped.
+            // The savepoint can be restored with a different parallelism (up to the job's max parallelism).
             ensureJarUploaded();
             String oldJobId = running.get();
             String savepoint = awaitSavepoint(oldJobId, flink.stopWithSavepoint(oldJobId));
             savepoints.save(new FlinkSavepoint(spec.name(), oldJobId, savepoint));
-            String newJobId = start(spec, sha, savepoint);
-            return Optional.of(new DeployResult(spec.name(), "upgraded", newJobId, savepoint));
+            String newJobId = start(spec, sha, args, savepoint);
+            return Optional.of(new DeployResult(spec.name(), change, newJobId, savepoint));
         }
 
         String restoreFrom = newestState(spec.name(), version.map(FlinkJobVersion::getFlinkJobId)).orElse(null);
-        String jobId = start(spec, sha, restoreFrom);
+        String jobId = start(spec, sha, args, restoreFrom);
         return Optional.of(new DeployResult(spec.name(), restoreFrom == null ? "started" : "restored", jobId,
                 restoreFrom));
     }
 
-    private String start(AppProperties.JobSpec spec, String sha, String restoreFrom) {
+    /** What differs between the running job and the configuration, or null when nothing does. */
+    private static String change(Optional<FlinkJobVersion> version, String sha, int parallelism, String args) {
+        if (version.isEmpty() || !version.get().getJarSha256().equals(sha)) {
+            return "upgraded";      // rebuilt jar, or the running build is unknown
+        }
+        if (!Integer.valueOf(parallelism).equals(version.get().getParallelism())) {
+            return "rescaled to parallelism " + parallelism;
+        }
+        if (!args.equals(version.get().getProgramArgs())) {
+            return "reconfigured";
+        }
+        return null;
+    }
+
+    private String start(AppProperties.JobSpec spec, String sha, String args, String restoreFrom) {
         String jobId = flink.runJar(ensureJarUploaded(), spec.entryClass(), spec.argsOrEmpty(), spec.parallelism(),
                 restoreFrom);
-        versions.save(new FlinkJobVersion(spec.name(), sha, jobId));
+        versions.save(new FlinkJobVersion(spec.name(), sha, spec.parallelism(), args, jobId));
         return jobId;
     }
 

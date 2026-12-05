@@ -28,6 +28,8 @@ class ConfigLoaderTest {
         assertEquals("orders", config.orderHistory().ordersTopic());
         assertEquals("order-history", config.orderHistory().outputTopic());
         assertEquals(30, config.orderHistory().orderTtlDays());
+        assertEquals(128, config.orderHistory().maxParallelism());
+        assertEquals(128, config.paymentAggregation().maxParallelism());
     }
 
     @Test
