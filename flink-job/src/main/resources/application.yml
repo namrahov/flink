@@ -29,8 +29,17 @@ order-history:
 payment-aggregation:
   input-topic: payments
   output-topic: payment-aggregates
+  # Payments that arrive after their window is final (later than allowed-lateness) go here.
+  late-topic: payments-late
   group-id: flink-payment-aggregator
+  # Event time: windows use the payment's own "timestamp", not the moment Flink sees it.
   window-seconds: 10
+  # Watermark = newest timestamp seen - this; payments up to this much out of order are still on time.
+  max-out-of-orderness-seconds: 5
+  # After a window has fired, payments this much late still update it (the window fires again).
+  allowed-lateness-seconds: 30
+  # A Kafka partition with no messages for this long stops holding the watermark back.
+  idle-timeout-seconds: 5
   # Window total at or above this amount -> suspicious = true
   alert-threshold: 50000
   checkpoint-interval-seconds: 10

@@ -20,6 +20,11 @@ public class KafkaTopicsConfig {
     }
 
     @Bean
+    NewTopic lateTopic(AppProperties props) {
+        return topic(props.topics().late(), props);
+    }
+
+    @Bean
     NewTopic usersTopic(AppProperties props) {
         return topic(props.topics().users(), props);
     }
