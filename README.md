@@ -64,8 +64,9 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 
 | Endpoint | Təsvir |
 |---|---|
-| `POST /api/payments` | Bir ödəniş göndərir (`payments` topic, key = `fromAccount`) |
-| `POST /api/payments/generate?count=&accounts=` | Təsadüfi ödənişlər |
+| `POST /api/payments` | Bir ödəniş göndərir (`payments` topic, key = `fromAccount`); `secondsAgo` ilə gecikmiş |
+| `POST /api/payments/generate?count=&accounts=&maxDelaySeconds=` | Təsadüfi ödənişlər; `maxDelaySeconds` ilə qarışıq sırayla |
+| `GET /api/payments/late` | Flink-in çox gecikmiş saydığı ödənişlər (`payments-late`) |
 | `GET /api/aggregates?limit=&suspiciousOnly=` | Flink-in hesabladığı son pəncərələr |
 | `GET /api/flink/overview` | Flink klaster xülasəsi |
 | `GET /api/flink/jobs` | Job-lar və statusları |
@@ -73,6 +74,39 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `DELETE /api/flink/jobs/{jobId}` | Job-u dayandır (cancel) |
 | `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
 | `POST /api/sync` | PostgreSQL-də dəyişən `users` və `orders` sətirlərini indi Kafka-ya göndərir (scheduler-in etdiyi iş) |
+
+### Event time və watermark (`payment-aggregation-job`)
+
+Pəncərə ödənişin Flink-ə çatdığı ana görə yox, onun öz `timestamp`-ına görə qurulur (event time). Ayarlar `flink-job/src/main/resources/application.yml` → `payment-aggregation` bölməsindədir:
+
+| Ayar | Default | Mənası |
+|---|---|---|
+| `window-seconds` | 10 | Pəncərə ölçüsü |
+| `max-out-of-orderness-seconds` | 5 | Watermark = ən yeni timestamp − 5 san. Bu qədər qarışıq sırayla gələn ödəniş vaxtında sayılır |
+| `allowed-lateness-seconds` | 30 | Pəncərə bağlanandan sonra 30 san. ərzində gələn ödəniş pəncərəni yeniləyir (`lateUpdate=true`) |
+| `idle-timeout-seconds` | 5 | Mesajsız qalan partition watermark-ı saxlamasın |
+| `late-topic` | `payments-late` | Bundan da gec gələn ödənişlər bura yazılır, itmir |
+
+Bir ödəniş üç vəziyyətdən birinə düşür:
+1. **Vaxtında:** pəncərə bağlanmamışdan əvvəl gəlir və adi nəticəyə daxil olur.
+2. **Gecikmiş, amma icazəli:** pəncərə artıq nəticə veribsə, yenidən hesablanır və `lateUpdate=true` ilə ikinci nəticə gəlir. Düzgün nəticə hər (hesab, pəncərə) üçün ən sonuncusudur.
+3. **Çox gecikmiş:** heç bir pəncərəyə düşmür, `payments-late` topic-inə gedir. Spring onu `GET /api/payments/late` ilə göstərir.
+
+Pəncərə yalnız watermark irəlilədikdə bağlanır, watermark isə yeni ödənişlər gəldikcə irəliləyir. Ödəniş axını dayansa, son pəncərə növbəti ödəniş gələnə qədər açıq qalır.
+
+Sınaq:
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8085/api/payments -ContentType 'application/json' -Body '{"fromAccount":"AZ-ACC-9","toAccount":"AZ-ACC-1","amount":100,"secondsAgo":20}'
+```
+```powershell
+Invoke-RestMethod -Method Post "http://localhost:8085/api/payments/generate?count=200&accounts=5&maxDelaySeconds=4"
+```
+```powershell
+Invoke-RestMethod "http://localhost:8085/api/payments/late"
+```
+`secondsAgo` ödənişin vaxtını geri çəkir və gecikmiş gəlişi simulyasiya edir. `maxDelaySeconds` ödənişləri qarışıq sırayla göndərir.
+
+Məntiqin testi: [PaymentAggregationEventTimeTest.java](flink-job/src/test/java/az/cbar/flink/job/PaymentAggregationEventTimeTest.java). Kafka-sız, seçilmiş timestamp-larla vaxtında, gecikmiş və çox gecikmiş halları yoxlayır.
 
 ### Order history (PostgreSQL → Kafka → Flink join → MongoDB)
 

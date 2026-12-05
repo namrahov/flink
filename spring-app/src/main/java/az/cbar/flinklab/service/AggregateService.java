@@ -30,12 +30,13 @@ public class AggregateService {
         try {
             AccountAggregate aggregate = jsonMapper.readValue(message, AccountAggregate.class);
             repository.save(aggregate);
+            String kind = aggregate.lateUpdate() ? "LATE UPDATE of window" : "window";
             if (aggregate.suspicious()) {
-                log.warn("SUSPICIOUS account={} total={} count={} window=[{}..{}]", aggregate.account(),
+                log.warn("SUSPICIOUS {} account={} total={} count={} window=[{}..{}]", kind, aggregate.account(),
                         aggregate.totalAmount(), aggregate.paymentCount(), aggregate.windowStart(),
                         aggregate.windowEnd());
             } else {
-                log.info("aggregate account={} total={} count={}", aggregate.account(), aggregate.totalAmount(),
+                log.info("{} account={} total={} count={}", kind, aggregate.account(), aggregate.totalAmount(),
                         aggregate.paymentCount());
             }
         } catch (JacksonException e) {

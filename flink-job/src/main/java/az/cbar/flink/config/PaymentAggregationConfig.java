@@ -6,8 +6,12 @@ import java.math.BigDecimal;
 public record PaymentAggregationConfig(
         String inputTopic,
         String outputTopic,
+        String lateTopic,
         String groupId,
         long windowSeconds,
+        long maxOutOfOrdernessSeconds,
+        long allowedLatenessSeconds,
+        long idleTimeoutSeconds,
         BigDecimal alertThreshold,
         long checkpointIntervalSeconds
 ) {

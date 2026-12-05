@@ -38,6 +38,8 @@ app:
   topics:
     payments: payments
     aggregates: payment-aggregates
+    # Payments Flink could not count: they arrived after window end + allowed lateness.
+    late: payments-late
     # PostgreSQL tables synced to Kafka; OrderHistoryJob joins them.
     users: users
     orders: orders

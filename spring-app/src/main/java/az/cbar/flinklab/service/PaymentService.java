@@ -16,7 +16,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Publishes payments to the "payments" topic, which the Flink job reads. */
+/**
+ * Publishes payments to the "payments" topic, which the Flink job reads.
+ * The payment's "timestamp" is its event time: Flink puts it into the window of that moment.
+ */
 @Service
 public class PaymentService {
 
@@ -31,20 +34,26 @@ public class PaymentService {
     }
 
     public Payment send(PaymentRequest request) {
+        long secondsAgo = request.secondsAgo() == null ? 0 : request.secondsAgo();
         Payment payment = new Payment(
                 UUID.randomUUID().toString(),
                 request.fromAccount(),
                 request.toAccount(),
                 request.amount(),
                 request.currency() == null ? "AZN" : request.currency(),
-                System.currentTimeMillis());
+                System.currentTimeMillis() - secondsAgo * 1000);
         // Key = sender account: all payments of one account go to the same partition, in order.
         publish(payment).join();
         return payment;
     }
 
-    /** Random payments between a few accounts, to see Flink windows fill up. */
-    public List<Payment> generate(int count, int accounts) {
+    /**
+     * Random payments between a few accounts, to see Flink windows fill up.
+     *
+     * @param maxDelaySeconds each payment's event time is moved back by a random 0..maxDelaySeconds, so they
+     *                        arrive out of order (0 = all "now")
+     */
+    public List<Payment> generate(int count, int accounts, int maxDelaySeconds) {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         List<Payment> payments = new ArrayList<>(count);
         List<CompletableFuture<SendResult<String, String>>> futures = new ArrayList<>(count);
@@ -52,8 +61,9 @@ public class PaymentService {
             String from = "AZ-ACC-" + (1 + random.nextInt(accounts));
             String to = "AZ-ACC-" + (1 + random.nextInt(accounts));
             BigDecimal amount = BigDecimal.valueOf(random.nextDouble(10, 20_000)).setScale(2, RoundingMode.HALF_UP);
+            long delayMs = maxDelaySeconds == 0 ? 0 : random.nextLong(maxDelaySeconds * 1000L + 1);
             Payment payment = new Payment(UUID.randomUUID().toString(), from, to, amount, "AZN",
-                    System.currentTimeMillis());
+                    System.currentTimeMillis() - delayMs);
             payments.add(payment);
             futures.add(publish(payment));
         }
