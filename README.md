@@ -150,6 +150,28 @@ Məntiqin testi: [PaymentAggregationEventTimeTest.java](flink-job/src/test/java/
 
 Backend dəyişəndə job-lar savepoint ilə köçürülür. Savepoint formatı backend-dən asılı deyil (canonical), ona görə HashMap ilə götürülmüş savepoint RocksDB-də bərpa olunur.
 
+### Parallelism və scaling
+
+| Nə | Harada | Qeyd |
+|---|---|---|
+| TaskManager sayı | `docker-compose.yml` → `taskmanager.scale: 2`, hər birində 4 slot | Artırmaq üçün: `docker compose -f docker/docker-compose.yml up -d --scale taskmanager=3`. JobManager task-ları hamısına bərabər paylayır (`taskmanager.load-balance.mode: SLOTS`) |
+| Job-un parallelism-i | `spring-app` → `app.flink.jobs[].parallelism` | Dəyişib Spring-i yenidən başlatmaq kifayətdir. Reconcile job-u savepoint ilə dayandırır və yeni parallelism ilə həmin savepoint-dən başladır (`rescaled to parallelism N`), state paylanır |
+| `max-parallelism` | `flink-job` → `application.yml` (128) | Keyed state 128 "key group"-a bölünür, rescale yalnız 128-ə qədər mümkündür. State yarandıqdan sonra **dəyişdirilməməlidir**, yoxsa savepoint bərpa olunmur |
+| Kafka partition-ları | `app.topics.partitions: 6` | Kafka source-un hər partition üçün ən çox bir subtask-ı işləyir, yəni partition sayı faydalı parallelism-in həddidir. Yeni partition-ları Flink 30 saniyə ərzində özü tapır |
+
+`app.flink.jobs[0].parallelism=3`-ü komanda sətrindən versən, Spring **bütün siyahını** əvəz edir və digər sahələr boş qalır. Ona görə ya `application.yml`-ı dəyiş, ya da hər job-un bütün sahələrini ver. Səhv konfiqurasiya startup-da aydın xəta ilə dayanır (validasiya).
+
+**Yük testi** (60 000 ödəniş, hər birinə 200 µs süni CPU işi: `program-args: [--simulated-work-micros, "200"]`):
+
+| Parallelism | Emal müddəti | Sürət | Subtask-lar |
+|---|---|---|---|
+| 1 | 22.0 san | 2 722 ödəniş/san | 1 TaskManager |
+| 3 | 11.9 san | 5 032 ödəniş/san | 2 TaskManager |
+
+3 dəfə çox subtask emalı ~1.85 dəfə sürətləndirdi. Tam 3 dəfə olmamasının səbəbləri: exactly-once Kafka sink-in xərci, ölçmənin 1 saniyəlik dəqiqliyi və göndərmə müddətinin ölçüyə daxil olması. Süni iş olmadan bu job o qədər yüngüldür ki, darboğaz Flink yox, ödəniş göndərən tərəf olur.
+
+Ölçmə Flink REST metrikaları ilə aparılıb (`/jobs/{id}/vertices/{id}/subtasks/metrics?get=numRecordsIn&agg=sum`). Eyni şey Flink UI-da da görünür: job → vertex → **Metrics**, **BackPressure**.
+
 ### Exactly-once (Kafka → Flink → Kafka)
 
 `payment-aggregation-job`-un Kafka sink-ləri (`payment-aggregates`, `payments-late`) **exactly-once**-dır: hər nəticə nə itir, nə də iki dəfə görünür.

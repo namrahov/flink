@@ -63,6 +63,8 @@ public final class KafkaConnectorFactory {
                 .setTopics(topic)
                 .setGroupId(groupId)
                 .setStartingOffsets(OffsetsInitializer.committedOffsets(OffsetResetStrategy.EARLIEST))
+                // Partitions added to the topic later (scaling out) are picked up within 30 s, read from the start.
+                .setProperty("partition.discovery.interval.ms", "30000")
                 .setValueOnlyDeserializer(deserializer)
                 .build();
     }

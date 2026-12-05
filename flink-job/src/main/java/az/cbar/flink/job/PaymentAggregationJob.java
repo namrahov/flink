@@ -5,11 +5,13 @@ import az.cbar.flink.config.JobConfig;
 import az.cbar.flink.config.KafkaConfig;
 import az.cbar.flink.config.PaymentAggregationConfig;
 import az.cbar.flink.function.PaymentStatsAggregator;
+import az.cbar.flink.function.SimulatedWorkFunction;
 import az.cbar.flink.function.ToAccountAggregateFunction;
 import az.cbar.flink.kafka.KafkaConnectorFactory;
 import az.cbar.flink.model.AccountWindowAggregate;
 import az.cbar.flink.model.PaymentEvent;
 import az.cbar.flink.serialization.JsonSerializationSchema;
+import az.cbar.flink.util.ArgsParser;
 
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.streaming.api.datastream.DataStream;
@@ -56,6 +58,8 @@ public class PaymentAggregationJob {
 
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.enableCheckpointing(Duration.ofSeconds(job.checkpointIntervalSeconds()).toMillis());
+        // Parallelism itself comes from the submit request (spring-app: app.flink.jobs[].parallelism).
+        env.setMaxParallelism(job.maxParallelism());
 
         // uid(): a stable id per stateful operator. A savepoint stores state under these ids, so a new version of
         // the job finds its old state again. Never change a uid once the job runs in production.
@@ -63,6 +67,13 @@ public class PaymentAggregationJob {
                         KafkaConnectorFactory.jsonSource(kafka, job.inputTopic(), job.groupId(), PaymentEvent.class),
                         eventTimeStrategy(job), "kafka-" + job.inputTopic())
                 .uid("payments-source");
+
+        // Load test only (--simulated-work-micros N): CPU work per payment, so parallelism makes a visible difference.
+        long workMicros = Long.parseLong(ArgsParser.parse(args).getOrDefault("simulated-work-micros", "0"));
+        if (workMicros > 0) {
+            LOG.info("Load test: {} µs of CPU work per payment", workMicros);
+            payments = payments.map(new SimulatedWorkFunction(workMicros)).name("simulated-work").uid("simulated-work");
+        }
 
         SingleOutputStreamOperator<AccountWindowAggregate> aggregates = aggregate(payments, job);
 

@@ -67,7 +67,7 @@ services:
       - |
         for t in payments payment-aggregates payments-late users orders order-history; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
-            --topic "$$t" --partitions 3 --replication-factor 1
+            --topic "$$t" --partitions 6 --replication-factor 1
         done
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
     restart: "no"
@@ -117,6 +117,8 @@ services:
         jobmanager.rpc.address: jobmanager
         jobmanager.memory.process.size: 1600m
         parallelism.default: 2
+        # Spread subtasks evenly over all TaskManagers instead of filling one first.
+        taskmanager.load-balance.mode: SLOTS
         s3.endpoint: ${MINIO_ENDPOINT}
         s3.path.style.access: true
         s3.access-key: ${MINIO_ACCESS_KEY}
@@ -135,17 +137,21 @@ services:
       - ./data/wordcount:/opt/flink/data/wordcount
     restart: unless-stopped
 
+  # Workers. Two of them (each its own container, like separate servers), 4 slots each = 8 slots. The JobManager
+  # spreads a job's subtasks over them; if one dies, its subtasks restart on free slots from the last checkpoint.
+  # More: docker compose -f docker/docker-compose.yml up -d --scale taskmanager=3
+  # (no container_name: scaled containers are named flink-kafka-lab-taskmanager-1, -2, ...)
   taskmanager:
     image: flink:2.3.0-java21
-    container_name: flink-lab-taskmanager
     command: taskmanager
+    scale: 2
     depends_on:
       - jobmanager
     environment:
       ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-presto-2.3.0.jar
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
-        taskmanager.numberOfTaskSlots: 8
+        taskmanager.numberOfTaskSlots: 4
         taskmanager.memory.process.size: 2048m
         parallelism.default: 2
         s3.endpoint: ${MINIO_ENDPOINT}

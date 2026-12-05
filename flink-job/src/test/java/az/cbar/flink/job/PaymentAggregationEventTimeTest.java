@@ -29,7 +29,7 @@ class PaymentAggregationEventTimeTest {
 
     private static final PaymentAggregationConfig CONFIG = new PaymentAggregationConfig(
             "payments", "payment-aggregates", "payments-late", "test",
-            10, 5, 10, 5, new BigDecimal("1000"), 10);
+            10, 5, 10, 5, new BigDecimal("1000"), 10, 128);
 
     @Test
     void onTimeOutOfOrderLateAndTooLatePayments() throws Exception {

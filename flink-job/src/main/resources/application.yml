@@ -26,6 +26,9 @@ order-history:
   # State TTL: an order is removed from Flink's join state this many days after its last change. Users are kept.
   order-ttl-days: 30
   checkpoint-interval-seconds: 10
+  # Upper limit for rescaling: keyed state is split into this many key groups. Must never change once the job
+  # has state (a savepoint cannot be restored with a different value). 128 = Flink's default for small jobs.
+  max-parallelism: 128
 
 payment-aggregation:
   input-topic: payments
@@ -44,3 +47,5 @@ payment-aggregation:
   # Window total at or above this amount -> suspicious = true
   alert-threshold: 50000
   checkpoint-interval-seconds: 10
+  # See order-history.max-parallelism.
+  max-parallelism: 128

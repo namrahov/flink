@@ -55,7 +55,9 @@ app:
     orders: orders
     # Flink's join result (one message per order with its user); spring-app saves it to MongoDB.
     order-history: order-history
-    partitions: 3
+    # A Kafka source can use at most one subtask per partition, so partitions cap the useful parallelism.
+    # KafkaAdmin raises existing topics to this count on startup (partitions can only grow).
+    partitions: 6
   sync:
     # PostgreSQL -> Kafka: rows created/updated since the last run, sent in batches.
     enabled: true
@@ -70,6 +72,7 @@ app:
     # Keep these jobs running like a Kubernetes Flink operator would (FlinkJobService):
     #  - not running        -> start from the newest retained checkpoint or savepoint
     #  - jar was rebuilt    -> upgrade: stop with savepoint, start the new jar from it
+    #  - parallelism or program-args changed -> the same: restart from a savepoint with the new values (rescale)
     #  - periodic savepoint -> keep the newest savepoints-to-keep, delete older ones
     # Kafka/Mongo addresses and topics live in flink-job's own application.yml.
     auto-deploy: true
@@ -77,10 +80,13 @@ app:
     # 10 minutes in the lab; hours in production.
     savepoint-interval-ms: 600000
     savepoints-to-keep: 3
+    # parallelism: subtasks per operator; at most the topic partition count for the Kafka source, at most
+    # max-parallelism (128, flink-job's application.yml) for rescaling with state.
     jobs:
       - name: payment-aggregation-job
         entry-class: az.cbar.flink.job.PaymentAggregationJob
         parallelism: 2
+        # Load test: program-args: [--simulated-work-micros, "200"] adds CPU work per payment.
       - name: order-history-job
         entry-class: az.cbar.flink.job.OrderHistoryJob
         parallelism: 2

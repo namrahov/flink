@@ -43,6 +43,8 @@ public class OrderHistoryJob {
 
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.enableCheckpointing(Duration.ofSeconds(job.checkpointIntervalSeconds()).toMillis());
+        // Parallelism itself comes from the submit request (spring-app: app.flink.jobs[].parallelism).
+        env.setMaxParallelism(job.maxParallelism());
 
         // uid(): stable operator ids, so the users/orders kept in the join state survive an upgrade via savepoint.
         DataStream<UserEvent> users = env
