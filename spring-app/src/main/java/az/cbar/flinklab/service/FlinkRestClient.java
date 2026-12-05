@@ -36,10 +36,23 @@ public class FlinkRestClient {
         return restClient.get().uri("/overview").retrieve().body(JSON_MAP);
     }
 
-    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> jobs() {
-        Map<String, Object> body = restClient.get().uri("/jobs/overview").retrieve().body(JSON_MAP);
-        return body == null ? List.of() : (List<Map<String, Object>>) body.getOrDefault("jobs", List.of());
+        return list("/jobs/overview", "jobs");
+    }
+
+    /** Job state, e.g. RUNNING, FINISHED, FAILED. */
+    public String jobState(String jobId) {
+        Map<String, Object> body = restClient.get().uri("/jobs/{jobId}", jobId).retrieve().body(JSON_MAP);
+        return body == null ? "UNKNOWN" : String.valueOf(body.get("state"));
+    }
+
+    /** Ids of the jars already uploaded to the JobManager (lost when the JobManager restarts). */
+    public List<String> jarIds() {
+        return list("/jars", "files").stream().map(jar -> String.valueOf(jar.get("id"))).toList();
+    }
+
+    public List<String> taskManagerIds() {
+        return list("/taskmanagers", "taskmanagers").stream().map(tm -> String.valueOf(tm.get("id"))).toList();
     }
 
     /** Uploads the job jar; returns the jar id Flink assigned to it. */
@@ -61,7 +74,7 @@ public class FlinkRestClient {
         return filename.substring(filename.lastIndexOf('/') + 1);
     }
 
-    /** Starts the uploaded jar; returns the new job id. */
+    /** Starts an entry class of an uploaded jar; returns the new job id. */
     public String runJar(String jarId, String entryClass, List<String> programArgs, int parallelism) {
         Map<String, Object> request = Map.of(
                 "entryClass", entryClass,
@@ -81,5 +94,11 @@ public class FlinkRestClient {
 
     public void cancelJob(String jobId) {
         restClient.patch().uri("/jobs/{jobId}?mode=cancel", jobId).retrieve().toBodilessEntity();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> list(String uri, String field) {
+        Map<String, Object> body = restClient.get().uri(uri).retrieve().body(JSON_MAP);
+        return body == null ? List.of() : (List<Map<String, Object>>) body.getOrDefault(field, List.of());
     }
 }

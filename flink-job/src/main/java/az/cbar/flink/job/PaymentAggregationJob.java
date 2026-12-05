@@ -82,7 +82,8 @@ public class PaymentAggregationJob {
         env.execute(JOB_NAME);
     }
 
-    private static Map<String, String> parseArgs(String[] args) {
+    /** "--key value" pairs; shared with WordCountJob. */
+    static Map<String, String> parseArgs(String[] args) {
         Map<String, String> result = new HashMap<>();
         for (int i = 0; i + 1 < args.length; i += 2) {
             result.put(args[i].replaceFirst("^--", ""), args[i + 1]);

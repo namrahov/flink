@@ -65,22 +65,28 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/flink/jobs` | Job-lar və statusları |
 | `POST /api/flink/deploy` | Job-u yüklə və başlat (işləyirsə toxunmur) |
 | `DELETE /api/flink/jobs/{jobId}` | Job-u dayandır (cancel) |
-| `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri Flink ilə sayır, `(söz,say)` cütlərini konsola çap edir və JSON qaytarır |
+| `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
 
-### Word count (txt fayl)
+### Word count (txt fayl, Flink klasterində)
 
 ```powershell
 curl.exe -F "file=@C:\path\to\sample.txt" http://localhost:8085/api/word-count
 ```
 
-Bu iş Docker-dəki klasterdə yox, `spring-app`-ın öz JVM-ində lokal Flink mini-klasterində (BATCH rejimi) işləyir. Ona görə Flink-in `print()` çıxışı birbaşa tətbiqin konsoluna (IntelliJ Run pəncərəsinə) düşür:
+1. `spring-app` faylı `docker/data/wordcount/` qovluğuna yazır. Bu qovluq Flink konteynerlərində `/opt/flink/data/wordcount` kimi görünür (bind mount).
+2. `flink-job.jar`-dakı `WordCountJob`-u REST API ilə klasterə göndərir və job bitənə qədər gözləyir (`app.word-count.wait-seconds`).
+3. Job `print()` ilə `(söz,say)` cütlərini TaskManager stdout-una yazır. Onlara **Flink UI → Task Managers → (task manager) → Stdout** bölməsindən baxmaq olar. Linklər cavabdakı `stdoutUrls`-dadır.
 
 ```
-word-count> (flink,3)
-word-count> (kafka,2)
+word-count sample.txt> (flink,3)
+word-count sample.txt> (kafka,2)
 ```
+
+Job uğurla bitəndə yüklənən fayl silinir. Uğursuz olanda fayl yoxlamaq üçün saxlanılır.
 
 Sözlər kiçik hərfə salınır. Hərf olmayan hər simvol (rəqəm, durğu işarəsi, boşluq) ayırıcı sayılır.
+
+TaskManager `STD_REDIRECT_TO_FILE=true` ilə işləyir, yoxsa UI-dakı Stdout boş qalar. Bunun nəticəsində TaskManager logları `docker logs`-da yox, Flink UI → Logs bölməsində görünür.
 
 Pəncərədəki cəm `--alert-threshold` (default 50000) həddinə çatanda `suspicious=true` olur. Parametrlər `spring-app/src/main/resources/application.yml` faylında, `app.flink.program-args` altındadır.
 

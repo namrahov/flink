@@ -1,12 +1,5 @@
 package az.cbar.flinklab.util;
 
-import org.springframework.web.multipart.MultipartFile;
-
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Locale;
 
 public final class TextFileUtils {
@@ -18,11 +11,10 @@ public final class TextFileUtils {
         return fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".txt");
     }
 
-    /** Reads an uploaded text file as UTF-8 lines. */
-    public static List<String> readLines(MultipartFile file) throws IOException {
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8))) {
-            return reader.lines().toList();
-        }
+    /** Keeps only safe characters so an uploaded name cannot escape the target directory ("../x.txt"). */
+    public static String safeFileName(String fileName) {
+        String name = fileName.replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1);
+        return name.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 }

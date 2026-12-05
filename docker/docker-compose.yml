@@ -90,6 +90,9 @@ services:
         jobmanager.rpc.address: jobmanager
         jobmanager.memory.process.size: 1600m
         parallelism.default: 2
+    volumes:
+      # Files uploaded to spring-app (POST /api/word-count) land here; WordCountJob reads them.
+      - ./data/wordcount:/opt/flink/data/wordcount
     restart: unless-stopped
 
   taskmanager:
@@ -104,6 +107,11 @@ services:
         taskmanager.numberOfTaskSlots: 4
         taskmanager.memory.process.size: 1728m
         parallelism.default: 2
+      # Write stdout (print() sinks) to the .out file so Flink UI -> Task Managers -> Stdout can show it.
+      # Read by bin/flink-console.sh. Side effect: TaskManager logs are in Flink UI -> Logs, not in `docker logs`.
+      STD_REDIRECT_TO_FILE: "true"
+    volumes:
+      - ./data/wordcount:/opt/flink/data/wordcount
     restart: unless-stopped
 
 volumes:

@@ -14,7 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Deploys, lists and cancels the payment aggregation job on the Docker Flink cluster. */
+/**
+ * Runs jobs from flink-job.jar on the Docker Flink cluster: keeps the payment aggregation job running and
+ * submits other entry classes (e.g. WordCountJob) on demand.
+ */
 @Service
 public class FlinkJobService {
 
@@ -23,6 +26,7 @@ public class FlinkJobService {
 
     private final FlinkRestClient flink;
     private final AppProperties.Flink props;
+    private volatile String jarId;
 
     public FlinkJobService(FlinkRestClient flink, AppProperties props) {
         this.flink = flink;
@@ -43,15 +47,31 @@ public class FlinkJobService {
         }
     }
 
+    /** Starts the payment aggregation job unless it is already running. */
     public synchronized DeployResult deploy() {
-        Optional<Map<String, Object>> active = activeJob();
+        Optional<Map<String, Object>> active = activeJob(props.jobName());
         if (active.isPresent()) {
             return new DeployResult("already-running", String.valueOf(active.get().get("jid")));
         }
-        Path jar = resolveJar();
-        String jarId = flink.uploadJar(jar);
-        String jobId = flink.runJar(jarId, props.entryClass(), props.programArgs(), props.parallelism());
+        String jobId = submit(props.entryClass(), props.programArgs(), props.parallelism());
         return new DeployResult("started", jobId);
+    }
+
+    /** Submits an entry class of flink-job.jar; returns the job id. */
+    public String submit(String entryClass, List<String> programArgs, int parallelism) {
+        return flink.runJar(ensureJarUploaded(), entryClass, programArgs, parallelism);
+    }
+
+    public String jobState(String jobId) {
+        return flink.jobState(jobId);
+    }
+
+    public List<String> taskManagerIds() {
+        return flink.taskManagerIds();
+    }
+
+    public String uiUrl() {
+        return props.uiUrl();
     }
 
     public Map<String, Object> overview() {
@@ -66,9 +86,17 @@ public class FlinkJobService {
         flink.cancelJob(jobId);
     }
 
-    private Optional<Map<String, Object>> activeJob() {
+    /** Uploads flink-job.jar once and reuses it; uploads again if the JobManager no longer has it (restart). */
+    private synchronized String ensureJarUploaded() {
+        if (jarId == null || !flink.jarIds().contains(jarId)) {
+            jarId = flink.uploadJar(resolveJar());
+        }
+        return jarId;
+    }
+
+    private Optional<Map<String, Object>> activeJob(String jobName) {
         return flink.jobs().stream()
-                .filter(job -> props.jobName().equals(job.get("name")))
+                .filter(job -> jobName.equals(job.get("name")))
                 .filter(job -> ACTIVE_STATES.contains(String.valueOf(job.get("state"))))
                 .findFirst();
     }

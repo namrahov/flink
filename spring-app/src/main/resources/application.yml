@@ -30,6 +30,7 @@ app:
     partitions: 3
   flink:
     rest-url: http://localhost:8081
+    ui-url: http://localhost:8081
     # Built by: gradlew :flink-job:shadowJar. Resolved against the working dir, then its parent.
     job-jar: flink-job/build/libs/flink-job.jar
     job-name: payment-aggregation-job
@@ -49,15 +50,15 @@ app:
       - "50000"
     # Upload and start the job on startup when it is not already running.
     auto-deploy: true
-
-logging:
-  level:
-    # The embedded Flink mini-cluster is very chatty at INFO.
-    org.apache.flink: WARN
-    org.apache.pekko: WARN
-    # After executeAndCollect() has read all results, the per-job mini-cluster shuts down and the fetcher
-    # logs a harmless "Failed to get job status ... Some data might be lost" warning with a stack trace.
-    org.apache.flink.streaming.api.operators.collect.CollectResultFetcher: ERROR
+  word-count:
+    # docker/data/wordcount is bind-mounted into the Flink containers as /opt/flink/data/wordcount.
+    # Resolved against the working dir, then its parent (IntelliJ may start from spring-app/).
+    host-dir: docker/data/wordcount
+    container-dir: /opt/flink/data/wordcount
+    entry-class: az.cbar.flink.job.WordCountJob
+    parallelism: 2
+    # How long POST /api/word-count waits for the job to finish before answering.
+    wait-seconds: 60
 
 management:
   endpoints:

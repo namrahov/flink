@@ -1,6 +1,6 @@
 package az.cbar.flinklab.controller;
 
-import az.cbar.flinklab.model.WordCountResult;
+import az.cbar.flinklab.model.WordCountJobResult;
 import az.cbar.flinklab.service.WordCountService;
 import az.cbar.flinklab.util.TextFileUtils;
 import org.springframework.http.HttpStatus;
@@ -23,11 +23,12 @@ public class WordCountController {
     }
 
     /**
-     * Accepts a .txt file (multipart field "file"), counts its words with Flink and prints the counts to the console.
+     * Accepts a .txt file (multipart field "file") and counts its words with a job on the Flink cluster.
+     * The counts are printed to the TaskManager stdout: Flink UI -> Task Managers -> Stdout (links in the response).
      * Example: curl.exe -F "file=@sample.txt" http://localhost:8085/api/word-count
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public WordCountResult countWords(@RequestParam("file") MultipartFile file) throws Exception {
+    public WordCountJobResult countWords(@RequestParam("file") MultipartFile file) throws Exception {
         String fileName = file.getOriginalFilename() == null ? "upload.txt" : file.getOriginalFilename();
         if (file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File is empty");
@@ -35,6 +36,6 @@ public class WordCountController {
         if (!TextFileUtils.isTxt(fileName)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only .txt files are accepted");
         }
-        return wordCountService.count(fileName, TextFileUtils.readLines(file));
+        return wordCountService.count(file, fileName);
     }
 }

@@ -25,6 +25,7 @@ dependencies {
     // Provided by the Flink cluster at runtime
     compileOnly "org.apache.flink:flink-streaming-java:${flinkVersion}"
     compileOnly "org.apache.flink:flink-clients:${flinkVersion}"
+    compileOnly "org.apache.flink:flink-connector-files:${flinkVersion}"   // in /opt/flink/lib of the image
     compileOnly 'org.slf4j:slf4j-api:2.0.17'
 
     // Bundled into the job jar
