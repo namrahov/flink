@@ -34,6 +34,11 @@ public class KafkaTopicsConfig {
         return topic(props.topics().orders(), props);
     }
 
+    @Bean
+    NewTopic orderHistoryTopic(AppProperties props) {
+        return topic(props.topics().orderHistory(), props);
+    }
+
     private static NewTopic topic(String name, AppProperties props) {
         return TopicBuilder.name(name)
                 .partitions(props.topics().partitions())

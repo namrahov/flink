@@ -34,9 +34,6 @@ dependencies {
     implementation "org.apache.flink:flink-connector-base:${flinkVersion}"
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.20.1'
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.20.1'   // reads application.yml
-    // OrderHistoryJob writes to MongoDB (no official Flink 2.x MongoDB connector yet)
-    implementation 'org.mongodb:mongodb-driver-sync:5.16.0'
-
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

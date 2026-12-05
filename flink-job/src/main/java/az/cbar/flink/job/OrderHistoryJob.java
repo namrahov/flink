@@ -3,14 +3,14 @@ package az.cbar.flink.job;
 import az.cbar.flink.config.ConfigLoader;
 import az.cbar.flink.config.JobConfig;
 import az.cbar.flink.config.KafkaConfig;
-import az.cbar.flink.config.MongoConfig;
 import az.cbar.flink.config.OrderHistoryConfig;
 import az.cbar.flink.function.JsonParseFunction;
 import az.cbar.flink.function.UserOrderJoinFunction;
 import az.cbar.flink.kafka.KafkaConnectorFactory;
 import az.cbar.flink.model.OrderEvent;
+import az.cbar.flink.model.OrderHistory;
 import az.cbar.flink.model.UserEvent;
-import az.cbar.flink.mongo.MongoOrderHistorySink;
+import az.cbar.flink.serialization.JsonSerializationSchema;
 
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.streaming.api.datastream.DataStream;
@@ -22,11 +22,12 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 
 /**
- * users (Kafka) + orders (Kafka) -> join on user id -> one JSON document per order with its user
- * -> MongoDB "order_history" collection.
+ * users (Kafka) + orders (Kafka) -> join on user id -> one message per order with its user
+ * -> "order-history" (Kafka, exactly-once).
  *
- * <p>spring-app fills the two topics from the PostgreSQL "users" and "orders" tables on a schedule.
- * Settings come from application.yml (kafka, mongo, order-history sections); optional --config &lt;file&gt;.
+ * <p>spring-app fills the two input topics from PostgreSQL and consumes "order-history" into MongoDB: the database
+ * belongs to the service, Flink only computes. Settings come from application.yml (kafka and order-history
+ * sections); optional --config &lt;file&gt;.
  */
 public class OrderHistoryJob {
 
@@ -37,9 +38,8 @@ public class OrderHistoryJob {
     public static void main(String[] args) throws Exception {
         JobConfig config = ConfigLoader.load(args);
         KafkaConfig kafka = config.kafka();
-        MongoConfig mongo = config.mongo();
         OrderHistoryConfig job = config.orderHistory();
-        LOG.info("Starting {} with {}, {} and {}", JOB_NAME, kafka, mongo, job);
+        LOG.info("Starting {} with {} and {}", JOB_NAME, kafka, job);
 
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.enableCheckpointing(Duration.ofSeconds(job.checkpointIntervalSeconds()).toMillis());
@@ -66,8 +66,12 @@ public class OrderHistoryJob {
                 .process(new UserOrderJoinFunction(Duration.ofDays(job.orderTtlDays())))
                 .name("join-user-order")
                 .uid("user-order-join")
-                .sinkTo(new MongoOrderHistorySink(mongo.uri(), mongo.database(), job.collection()))
-                .name("mongo-" + job.collection())
+                // Key = order id: every version of one order goes to the same partition, in order.
+                .sinkTo(KafkaConnectorFactory.sink(kafka,
+                        new JsonSerializationSchema<OrderHistory>(job.outputTopic(),
+                                history -> String.valueOf(history.order().id())),
+                        JOB_NAME + "-history"))
+                .name("kafka-" + job.outputTopic())
                 .uid("order-history-sink");
 
         env.execute(JOB_NAME);

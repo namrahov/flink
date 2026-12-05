@@ -65,7 +65,7 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
-        for t in payments payment-aggregates payments-late users orders; do
+        for t in payments payment-aggregates payments-late users orders order-history; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
             --topic "$$t" --partitions 3 --replication-factor 1
         done
