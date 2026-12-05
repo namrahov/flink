@@ -76,6 +76,7 @@ Invoke-RestMethod "http://localhost:8085/api/aggregates?limit=10"
 | `GET /api/aggregates?limit=&suspiciousOnly=` | Flink-in hesabladığı son pəncərələr |
 | `GET /api/flink/overview` | Flink klaster xülasəsi |
 | `GET /api/flink/jobs` | Job-lar və statusları |
+| `GET /api/flink/backpressure` | İşləyən job-ların hər addımı üçün backpressure (ok/low/high), busy və idle faizi |
 | `POST /api/word-count` (multipart `file`) | `.txt` faylındakı sözləri klasterdəki `WordCountJob` ilə sayır; nəticə TaskManager stdout-unda |
 | `POST /api/sync` | PostgreSQL-də dəyişən `users` və `orders` sətirlərini indi Kafka-ya göndərir (scheduler-in etdiyi iş) |
 | `GET /api/order-history?userId=&limit=` | MongoDB-dəki sifarişlər istifadəçisi ilə birlikdə, ən yenisi əvvəl |
@@ -171,6 +172,29 @@ Backend dəyişəndə job-lar savepoint ilə köçürülür. Savepoint formatı 
 3 dəfə çox subtask emalı ~1.85 dəfə sürətləndirdi. Tam 3 dəfə olmamasının səbəbləri: exactly-once Kafka sink-in xərci, ölçmənin 1 saniyəlik dəqiqliyi və göndərmə müddətinin ölçüyə daxil olması. Süni iş olmadan bu job o qədər yüngüldür ki, darboğaz Flink yox, ödəniş göndərən tərəf olur.
 
 Ölçmə Flink REST metrikaları ilə aparılıb (`/jobs/{id}/vertices/{id}/subtasks/metrics?get=numRecordsIn&agg=sum`). Eyni şey Flink UI-da da görünür: job → vertex → **Metrics**, **BackPressure**.
+
+### Backpressure
+
+Axında bir addım əvvəlkilərdən yavaş işləyəndə onun buferləri dolur və Flink əvvəlki addımları avtomatik yavaşladır. Nəticədə source Kafka-dan daha az oxuyur. Məlumat itmir və yaddaş partlamır, mesajlar Kafka-da gözləyir və **consumer lag** böyüyür. Bunu ayrıca açmaq lazım deyil. Sənin işin onu görmək və yavaş addımı düzəltməkdir: parallelism, daha sürətli sink (batch, Async I/O), data skew və ya resurs.
+
+**Harada görünür:**
+- **Flink UI** → Running Jobs → job: qrafikdəki hər qutuda `Backpressured (max)` və `Busy (max)` yazılır. Qutuya klikləyəndə **BackPressure** tabı hər subtask üçün OK / LOW / HIGH səviyyəsini göstərir.
+- **spring-app:** `GET /api/flink/backpressure` işləyən job-ların hər addımı üçün səviyyəni, backpressure, busy və idle faizlərini qaytarır.
+- **Kafka lag:**
+  ```powershell
+  docker exec flink-lab-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 --describe --group flink-payment-aggregator
+  ```
+
+Oxumaq qaydası: backpressure altında olan addım özü yavaş **deyil**. Yavaş olan ondan **sonrakı** addımdır, onun busy faizi yüksək olur.
+
+**Demo** (yük ~4 000 ödəniş/san, yavaş addım 500 µs/ödəniş, yəni bir subtask saniyədə ~2 000 emal edə bilər):
+
+| Parallelism | Source backpressure | Yavaş addım (busy) | Kafka lag |
+|---|---|---|---|
+| 1 | **HIGH**, 73% | 77% | 40 saniyədə 31 000 → 92 000, böyüyür |
+| 3 | **OK**, 0% | 3–45% | ~16–20 min, sabit (offset-lər yalnız checkpoint-də commit olunur) |
+
+Parallelism 3-ə keçəndə yığılmış 92 000 mesaj 14 saniyəyə emal olundu. Yavaş addım `--simulated-work-micros` ilə yaradılır: `keyBy`-dan sonra ayrıca task kimi, yavaş bir downstream addımı (enrichment, sink) təqlid edir.
 
 ### Exactly-once (Kafka → Flink → Kafka)
 

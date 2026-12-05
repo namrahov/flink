@@ -43,6 +43,20 @@ public class FlinkRestClient {
         return list("/jobs/overview", "jobs");
     }
 
+    /** The job's vertices (tasks): id, name, parallelism. */
+    public List<Map<String, Object>> vertices(String jobId) {
+        return list("/jobs/" + jobId, "vertices");
+    }
+
+    /**
+     * Back pressure of one vertex: backpressureLevel ok/low/high and, per subtask, the share of time it was
+     * back-pressured ("ratio"), busy ("busyRatio") or idle ("idleRatio").
+     */
+    public Map<String, Object> backpressure(String jobId, String vertexId) {
+        return restClient.get().uri("/jobs/{jobId}/vertices/{vertexId}/backpressure", jobId, vertexId)
+                .retrieve().body(JSON_MAP);
+    }
+
     /** Job state, e.g. RUNNING, FINISHED, FAILED. */
     public String jobState(String jobId) {
         Map<String, Object> body = restClient.get().uri("/jobs/{jobId}", jobId).retrieve().body(JSON_MAP);
