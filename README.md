@@ -137,6 +137,17 @@ Invoke-RestMethod "http://localhost:8085/api/payments/late"
 
 Məntiqin testi: [PaymentAggregationEventTimeTest.java](flink-job/src/test/java/az/cbar/flink/job/PaymentAggregationEventTimeTest.java). Kafka-sız, seçilmiş timestamp-larla vaxtında, gecikmiş və çox gecikmiş halları yoxlayır.
 
+### State backend (RocksDB) və State TTL
+
+- **RocksDB:** Flink-in daxilindəki kitabxanadır, ayrıca server deyil. Keyed state TaskManager-in RAM-ı (heap) əvəzinə onun lokal diskində saxlanır, ona görə state yaddaşdan çox böyük ola bilər. `docker-compose.yml`-da `state.backend.type: rocksdb` ayarıdır.
+- **Incremental checkpoint:** hər checkpoint yalnız əvvəlkindən bəri dəyişən RocksDB fayllarını MinIO-ya göndərir (`execution.checkpointing.incremental: true`). State böyüdükcə qənaət də artır.
+- **State TTL:** `order-history-job` hər istifadəçinin sifarişlərini state-də saxlayır. Sifariş son dəyişikliyindən `order-ttl-days` (30) gün sonra state-dən silinir ([UserOrderJoinFunction.java](flink-job/src/main/java/az/cbar/flink/function/UserOrderJoinFunction.java)). İstifadəçilər silinmir, çünki sonra gələn sifarişlərə onlar lazımdır. RocksDB vaxtı keçmiş məlumatı öz fayllarını sıxlaşdırarkən (compaction) silir.
+- TTL-in nəticəsi: istifadəçi dəyişəndə yalnız son 30 gündəki sifarişləri Mongo-da yenilənir. Köhnələr son yazıldıqları məlumatla qalır.
+- Flink mövcud state-ə sonradan TTL əlavə etməyə icazə vermir. Ona görə TTL state-in yeni adı var (`orders-ttl`). Köhnə `orders` state-indəki sifarişlər hər istifadəçiyə növbəti dəfə toxunulanda yeni state-ə köçürülür.
+- Test: [UserOrderJoinFunctionTest.java](flink-job/src/test/java/az/cbar/flink/function/UserOrderJoinFunctionTest.java) state saatını 31 gün irəli çəkir və 30 gündən köhnə sifarişin artıq yenidən yazılmadığını yoxlayır.
+
+Backend dəyişəndə job-lar savepoint ilə köçürülür. Savepoint formatı backend-dən asılı deyil (canonical), ona görə HashMap ilə götürülmüş savepoint RocksDB-də bərpa olunur.
+
 ### Exactly-once (Kafka → Flink → Kafka)
 
 `payment-aggregation-job`-un Kafka sink-ləri (`payment-aggregates`, `payments-late`) **exactly-once**-dır: hər nəticə nə itir, nə də iki dəfə görünür.

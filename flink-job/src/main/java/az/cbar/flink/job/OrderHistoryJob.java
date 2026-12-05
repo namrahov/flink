@@ -63,7 +63,7 @@ public class OrderHistoryJob {
 
         users.connect(orders)
                 .keyBy(UserEvent::id, OrderEvent::userId)   // orders.user_id = users.id
-                .process(new UserOrderJoinFunction())
+                .process(new UserOrderJoinFunction(Duration.ofDays(job.orderTtlDays())))
                 .name("join-user-order")
                 .uid("user-order-join")
                 .sinkTo(new MongoOrderHistorySink(mongo.uri(), mongo.database(), job.collection()))

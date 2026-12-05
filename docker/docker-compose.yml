@@ -98,8 +98,8 @@ services:
         mc ls minio
     restart: "no"
 
-  # Checkpoints and savepoints go to MinIO (S3 API), so Flink state survives container restarts and
-  # job upgrades. The same settings are needed on the JobManager and the TaskManager.
+  # State is kept in RocksDB on the TaskManager; checkpoints and savepoints go to MinIO (S3 API), so Flink state
+  # survives container restarts and job upgrades. The same settings are needed on the JobManager and the TaskManager.
   jobmanager:
     image: flink:2.3.0-java21
     container_name: flink-lab-jobmanager
@@ -121,7 +121,11 @@ services:
         s3.path.style.access: true
         s3.access-key: ${MINIO_ACCESS_KEY}
         s3.secret-key: ${MINIO_SECRET_KEY}
-        state.backend.type: hashmap
+        # RocksDB (built into Flink): keyed state lives in a local RocksDB on the TaskManager's disk instead of
+        # the JVM heap, so state can be far bigger than memory. Incremental: a checkpoint uploads only the RocksDB
+        # files that changed since the previous one.
+        state.backend.type: rocksdb
+        execution.checkpointing.incremental: true
         execution.checkpointing.dir: s3://${FLINK_BUCKET}/checkpoints
         execution.checkpointing.savepoint-dir: s3://${FLINK_BUCKET}/savepoints
         execution.checkpointing.num-retained: 3
@@ -148,7 +152,11 @@ services:
         s3.path.style.access: true
         s3.access-key: ${MINIO_ACCESS_KEY}
         s3.secret-key: ${MINIO_SECRET_KEY}
-        state.backend.type: hashmap
+        # RocksDB (built into Flink): keyed state lives in a local RocksDB on the TaskManager's disk instead of
+        # the JVM heap, so state can be far bigger than memory. Incremental: a checkpoint uploads only the RocksDB
+        # files that changed since the previous one.
+        state.backend.type: rocksdb
+        execution.checkpointing.incremental: true
         execution.checkpointing.dir: s3://${FLINK_BUCKET}/checkpoints
         execution.checkpointing.savepoint-dir: s3://${FLINK_BUCKET}/savepoints
         execution.checkpointing.num-retained: 3
