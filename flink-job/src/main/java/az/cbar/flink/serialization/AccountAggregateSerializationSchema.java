@@ -1,4 +1,6 @@
-package az.cbar.flink.job;
+package az.cbar.flink.serialization;
+
+import az.cbar.flink.model.AccountWindowAggregate;
 
 import org.apache.flink.api.common.serialization.SerializationSchema;
 import org.apache.flink.connector.kafka.sink.KafkaRecordSerializationSchema;
@@ -10,12 +12,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 
 /** Writes each aggregate as JSON, keyed by account so one account always lands in the same partition. */
-class AggregateSerializationSchema implements KafkaRecordSerializationSchema<AccountWindowAggregate> {
+public class AccountAggregateSerializationSchema implements KafkaRecordSerializationSchema<AccountWindowAggregate> {
 
     private final String topic;
     private transient ObjectMapper mapper;
 
-    AggregateSerializationSchema(String topic) {
+    public AccountAggregateSerializationSchema(String topic) {
         this.topic = topic;
     }
 

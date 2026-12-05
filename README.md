@@ -88,7 +88,21 @@ Sözlər kiçik hərfə salınır. Hərf olmayan hər simvol (rəqəm, durğu i�
 
 TaskManager `STD_REDIRECT_TO_FILE=true` ilə işləyir, yoxsa UI-dakı Stdout boş qalar. Bunun nəticəsində TaskManager logları `docker logs`-da yox, Flink UI → Logs bölməsində görünür.
 
-Pəncərədəki cəm `--alert-threshold` (default 50000) həddinə çatanda `suspicious=true` olur. Parametrlər `spring-app/src/main/resources/application.yml` faylında, `app.flink.program-args` altındadır.
+Pəncərədəki cəm `alert-threshold` (default 50000) həddinə çatanda `suspicious=true` olur.
+
+## flink-job konfiqurasiyası
+
+Kafka ünvanı, təhlükəsizlik, topic-lər, pəncərə və hədd [flink-job/src/main/resources/application.yml](flink-job/src/main/resources/application.yml) faylındadır və jar-ın içinə düşür. `${KAFKA_PASSWORD:}` kimi dəyərlər mühit dəyişənindən (K8s-də Secret) gəlir. Başqa fayl vermək üçün `--config /path/application.yml` istifadə olunur.
+
+| Paket | Nə var |
+|---|---|
+| `job` | Job-ların `main`-i: yalnız axını qurur |
+| `config` | `application.yml` yükləyicisi və config record-ları |
+| `kafka` | `KafkaConnectorFactory`: Kafka source və sink yalnız burada yaradılır |
+| `function` | Flink funksiyaları (parse, aggregate, window, tokenizer) |
+| `model` | Məlumat sinifləri |
+| `serialization` | Kafka-ya yazma formatı |
+| `util` | Arqument parser |
 
 ## Real layihədə yeni Flink job-un yolu (K8s, CI/CD + GitOps)
 

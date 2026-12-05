@@ -1,18 +1,16 @@
 package az.cbar.flink.job;
 
+import az.cbar.flink.function.WordTokenizer;
+import az.cbar.flink.util.ArgsParser;
+
 import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
-import org.apache.flink.api.common.functions.FlatMapFunction;
-import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.connector.file.src.FileSource;
 import org.apache.flink.connector.file.src.reader.TextLineInputFormat;
 import org.apache.flink.core.fs.Path;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
-import org.apache.flink.util.Collector;
 
-import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Batch WordCount on the Flink cluster: reads a text file, counts every word and print()s "(word,count)" pairs.
@@ -24,7 +22,7 @@ import java.util.regex.Pattern;
 public class WordCountJob {
 
     public static void main(String[] args) throws Exception {
-        Map<String, String> params = PaymentAggregationJob.parseArgs(args);
+        Map<String, String> params = ArgsParser.parse(args);
         String input = params.get("input");
         if (input == null) {
             throw new IllegalArgumentException("Missing --input <path to text file>");
@@ -40,7 +38,7 @@ public class WordCountJob {
                 .build();
 
         env.fromSource(source, WatermarkStrategy.noWatermarks(), "file-" + label)
-                .flatMap(new Tokenizer())
+                .flatMap(new WordTokenizer())
                 .name("tokenize")
                 .keyBy(pair -> pair.f0)
                 .sum(1)
@@ -49,19 +47,5 @@ public class WordCountJob {
                 .name("stdout");
 
         env.execute("word-count: " + label);
-    }
-
-    /** Splits a line into lower-case words; any non-letter (digits, punctuation, spaces) is a separator. */
-    static class Tokenizer implements FlatMapFunction<String, Tuple2<String, Integer>> {
-        private static final Pattern NON_LETTERS = Pattern.compile("[^\\p{L}]+");
-
-        @Override
-        public void flatMap(String line, Collector<Tuple2<String, Integer>> out) {
-            for (String word : NON_LETTERS.split(line.toLowerCase(Locale.ROOT))) {
-                if (!word.isEmpty()) {
-                    out.collect(Tuple2.of(word, 1));
-                }
-            }
-        }
     }
 }
