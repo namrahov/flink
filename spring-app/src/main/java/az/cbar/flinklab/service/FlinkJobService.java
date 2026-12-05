@@ -4,6 +4,7 @@ import az.cbar.flinklab.config.AppProperties;
 import az.cbar.flinklab.model.DeployResult;
 import az.cbar.flinklab.model.FlinkJobVersion;
 import az.cbar.flinklab.model.FlinkSavepoint;
+import az.cbar.flinklab.model.VertexBackpressure;
 import az.cbar.flinklab.repository.FlinkJobVersionRepository;
 import az.cbar.flinklab.repository.FlinkSavepointRepository;
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -120,6 +122,41 @@ public class FlinkJobService {
 
     public List<Map<String, Object>> jobs() {
         return flink.jobs();
+    }
+
+    /**
+     * Back pressure of every task of every running job. A back-pressured task is not slow itself: the task after
+     * it is (busy close to 100 %); that one needs more parallelism or a faster implementation.
+     */
+    public List<VertexBackpressure> backpressure() {
+        List<VertexBackpressure> result = new ArrayList<>();
+        for (Map<String, Object> job : flink.jobs()) {
+            if (!"RUNNING".equals(job.get("state"))) {
+                continue;
+            }
+            String jobId = String.valueOf(job.get("jid"));
+            for (Map<String, Object> vertex : flink.vertices(jobId)) {
+                Map<String, Object> bp = flink.backpressure(jobId, String.valueOf(vertex.get("id")));
+                result.add(new VertexBackpressure(String.valueOf(job.get("name")), String.valueOf(vertex.get("name")),
+                        ((Number) vertex.get("parallelism")).intValue(),
+                        String.valueOf(bp.getOrDefault("backpressureLevel", "unknown")),
+                        maxOfSubtasks(bp, "ratio"), maxOfSubtasks(bp, "busyRatio"), maxOfSubtasks(bp, "idleRatio")));
+            }
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static double maxOfSubtasks(Map<String, Object> backpressure, String field) {
+        Object subtasks = backpressure.get("subtasks");
+        if (!(subtasks instanceof List<?> list)) {
+            return 0;
+        }
+        return list.stream()
+                .map(s -> ((Map<String, Object>) s).get(field))
+                .filter(Number.class::isInstance)
+                .mapToDouble(v -> ((Number) v).doubleValue())
+                .max().orElse(0);
     }
 
     private synchronized void reconcileAll() {

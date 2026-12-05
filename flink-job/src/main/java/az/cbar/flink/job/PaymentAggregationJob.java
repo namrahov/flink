@@ -68,11 +68,17 @@ public class PaymentAggregationJob {
                         eventTimeStrategy(job), "kafka-" + job.inputTopic())
                 .uid("payments-source");
 
-        // Load test only (--simulated-work-micros N): CPU work per payment, so parallelism makes a visible difference.
+        // Load test only (--simulated-work-micros N): a slow step with N µs of CPU work per payment. It sits behind a
+        // keyBy, i.e. in its own task after a network exchange, like a slow enrichment step or sink: when it cannot
+        // keep up, the source in front of it becomes back-pressured (Flink UI -> job -> source -> BackPressure).
         long workMicros = Long.parseLong(ArgsParser.parse(args).getOrDefault("simulated-work-micros", "0"));
         if (workMicros > 0) {
             LOG.info("Load test: {} µs of CPU work per payment", workMicros);
-            payments = payments.map(new SimulatedWorkFunction(workMicros)).name("simulated-work").uid("simulated-work");
+            payments = payments
+                    .keyBy(PaymentEvent::fromAccount)
+                    .map(new SimulatedWorkFunction(workMicros))
+                    .name("simulated-work")
+                    .uid("simulated-work");
         }
 
         SingleOutputStreamOperator<AccountWindowAggregate> aggregates = aggregate(payments, job);
